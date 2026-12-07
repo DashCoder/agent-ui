@@ -30,6 +30,10 @@ const TAIL: MenuSection[] = [
   ] },
 ];
 
+// Every agent can have its own face and voice (the Avatar page shows the picked agent's)
+const AGENT_FACE: MenuSection = { title: 'Face & voice', items: [
+  { to: 'avatar', label: 'Avatar', icon: 'avatar', description: 'This agent\'s picture, videos, voice and live face.' }] };
+
 /** The plugin's own menu (or a default one), then the shared pages it doesn't already list. */
 export function pluginMenu(p: AgentUIPlugin): MenuSection[] {
   const info = agentOf(p);
@@ -39,7 +43,7 @@ export function pluginMenu(p: AgentUIPlugin): MenuSection[] {
                                                                    description: pg.description })) },
   ];
   const listed = new Set(own.flatMap((s) => s.items.map((i) => i.to)));
-  const tail = TAIL.map((s) => ({ ...s, items: s.items.filter((i) => !listed.has(i.to)) }))
+  const tail = [AGENT_FACE, ...TAIL].map((s) => ({ ...s, items: s.items.filter((i) => !listed.has(i.to)) }))
     .filter((s) => s.items.length);
   return [...own, ...tail];
 }

@@ -40,7 +40,7 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
   const chat = useChat(loaded, one ? agent : undefined);
   const face = avatarFor(config.avatar, one ? agent : undefined);   // the agent's own face, or the site's
   const sinkRef = useRef<AudioSink | null>(null);
-  const speech = useSpeech(config.avatar.voice, sinkRef);
+  const speech = useSpeech(face.voice, sinkRef);
   const onSink = useCallback((sink: AudioSink | null) => { sinkRef.current = sink; }, []);
   const [saved, setSaved] = useState<SavedReply[]>([]);
   const [learn, setLearn] = useState(config.assistant.learnByDefault);

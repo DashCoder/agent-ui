@@ -314,12 +314,17 @@ test('agent logs: OpenRouter traces, blocked calls stand out, and a filter for p
 test("avatar page: an agent's own Simli face and the Trinity-2 video shape", async ({ page }) => {
   const state = await mockApi(page, { loggedIn: true });
   await page.goto('/admin/avatar');
-  await page.getByRole('textbox', { name: "Kai's Simli face ID" }).fill(' 1c318dfa-33e7-4f5d-9a3d-5c2e1636ca7c ');
+  await expect(page.getByRole('combobox', { name: 'Voice', exact: true })).toHaveValue('en-GB-RyanNeural');     // settings loaded
   await page.getByRole('combobox', { name: 'Shape of the live video' }).selectOption('portrait');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('status')).toHaveText('Saved');
-  expect(state.settings.avatar.simliFaces).toEqual({ kpi: '1c318dfa-33e7-4f5d-9a3d-5c2e1636ca7c' });
   expect(state.settings.avatar.simliFormat).toBe('portrait');
+  await page.goto('/admin/avatar?agent=demo');                               // the Agent dropdown's agent
+  await expect(page.getByRole('combobox', { name: 'Voice', exact: true })).toHaveValue('en-GB-RyanNeural');
+  await page.getByRole('textbox', { name: "Demo agent's Simli face ID" }).fill(' 1c318dfa-33e7-4f5d-9a3d-5c2e1636ca7c ');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status')).toHaveText('Saved');
+  expect(state.settings.avatar.simliFaces).toEqual({ demo: '1c318dfa-33e7-4f5d-9a3d-5c2e1636ca7c' });
 });
 
 test('Settings & keys: connect Jira with a test, secrets never come back, change the admin password', async ({ page }) => {
@@ -424,32 +429,30 @@ test('avatar page: upload a picture as the poster', async ({ page }) => {
 });
 
 
-test('avatar page: an agent can have its own face, or use the default', async ({ page }) => {
+test('avatar page: each agent (from the Agent dropdown) has its own face and voice, prefilled from the default', async ({ page }) => {
   const state = await mockApi(page, { loggedIn: true });
-  await page.goto('/admin/avatar');
-  const whose = page.getByRole('navigation', { name: 'Whose avatar' });
-  await whose.getByRole('button', { name: 'Kai' }).click();
-  await expect(page).toHaveURL(/for=kpi/);
-  await expect(page.getByRole('radio', { name: 'Kai uses the default avatar' })).toBeChecked();
-  await expect(page.getByLabel('Voice', { exact: true })).toHaveCount(0);                     // shared settings only under the default
-  await page.getByRole('radio', { name: 'Kai has its own picture and videos' }).check();
-  await page.getByLabel('Upload a picture').setInputFiles({ name: 'kai.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') });
-  await expect(page.getByLabel('Picture (poster image URL)')).toHaveValue('/api/avatar/clips/poster_kpi.jpg');
-  await expect(page.getByRole('heading', { name: 'Upload a clip for Kai' })).toBeVisible();
+  await page.goto('/admin?agent=demo');
+  await page.getByRole('navigation').getByRole('link', { name: 'Avatar' }).click();       // in the agent's own menu
+  await expect(page).toHaveURL(/\/admin\/avatar\?agent=demo$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Avatar · Demo agent' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /default/ })).toHaveCount(0);                // no default/own choice
+  await expect(page.getByLabel('Picture (poster image URL)')).toHaveValue('/avatar/poster.svg');  // the default, prefilled
+  await expect(page.getByRole('combobox', { name: 'Voice', exact: true })).toHaveValue('en-GB-RyanNeural');
+  await page.getByRole('button', { name: 'Save' }).click();                                 // unchanged: nothing of its own
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  expect(state.settings.avatar.agents.demo).toEqual({ posterUrl: '', idleVideos: [], talkVideos: [], voice: '' });
+
+  await page.getByLabel('Upload a picture').setInputFiles({ name: 'd.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') });
+  await expect(page.getByLabel('Picture (poster image URL)')).toHaveValue('/api/avatar/clips/poster_demo.jpg');
+  await expect(page.getByRole('heading', { name: 'Upload a clip for Demo agent' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Voice', exact: true }).selectOption('en-GB-SoniaNeural');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
-  expect(state.settings.avatar.agents.kpi.posterUrl).toBe('/api/avatar/clips/poster_kpi.jpg');
-  expect(state.settings.avatar.posterUrl).toBe('/avatar/poster.svg');        // the default face is unchanged
-  await expect(whose.getByRole('button', { name: 'Kai ●' })).toBeVisible();
+  expect(state.settings.avatar.agents.demo).toMatchObject({ posterUrl: '/api/avatar/clips/poster_demo.jpg', voice: 'en-GB-SoniaNeural' });
+  expect(state.settings.avatar.posterUrl).toBe('/avatar/poster.svg');                      // the default is unchanged
 
-  await page.goto('/?agent=kpi');                                            // Kai's chat shows Kai's own picture
-  await expect(page.locator('.sl-head__pic')).toHaveAttribute('src', '/api/avatar/clips/poster_kpi.jpg');
-  await page.goto('/chat');                                                  // the general chat keeps the default
+  await page.goto('/?agent=demo');                                                          // its chat shows its own picture
+  await expect(page.locator('.sl-head__pic')).toHaveAttribute('src', '/api/avatar/clips/poster_demo.jpg');
+  await page.goto('/chat');
   await expect(page.locator('.sl-head__pic')).toHaveAttribute('src', '/avatar/poster.svg');
-
-  await page.goto('/admin/avatar?for=kpi');
-  await page.getByRole('radio', { name: 'Kai uses the default avatar' }).check();
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
-  expect(state.settings.avatar.agents.kpi).toEqual({ posterUrl: '', idleVideos: [], talkVideos: [] });
 });
