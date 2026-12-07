@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '../../api/client';
 import type { InstalledPlugin, PluginCheck, PluginJob, PluginList } from '../../api/types';
 import { fmtTime } from './Dashboard';
+import { EvalPanel } from './EvalPanel';
 import { PageHeader } from './PageHeader';
 
-const ACTION: Record<PluginJob['action'], string> = { add: 'Install', enable: 'Turn on', disable: 'Turn off', remove: 'Remove' };
+const ACTION: Record<PluginJob['action'], string> = { add: 'Install', enable: 'Turn on', disable: 'Turn off', remove: 'Remove', update: 'Update' };
 const active = (j?: PluginJob | null) => !!j && (j.status === 'queued' || j.status === 'running');
 
 /** /admin/plugins — what is installed, and add your own extension from a git repo (installed by update.sh with a
@@ -69,7 +70,8 @@ export function PluginsPage() {
             <PluginRow key={p.key} p={p} busy={busy}
               onToggle={() => void run(api.togglePlugin(p.key, !p.enabled))}
               onRemove={() => void run(api.removePlugin(p.key))}
-              onUpdate={() => setPrefill({ url: p.url, ref: p.ref || 'main' })} />
+              onUpdate={() => void run(api.updatePlugin(p.key))}
+              onPin={() => setPrefill({ url: p.url, ref: p.ref || 'main' })} />
           ))}
         </ul>
       </section>
@@ -101,13 +103,15 @@ export function PluginsPage() {
   );
 }
 
-function PluginRow({ p, busy, onToggle, onRemove, onUpdate }: { p: InstalledPlugin; busy: boolean; onToggle: () => void;
-  onRemove: () => void; onUpdate: () => void }) {
+function PluginRow({ p, busy, onToggle, onRemove, onUpdate, onPin }: { p: InstalledPlugin; busy: boolean; onToggle: () => void;
+  onRemove: () => void; onUpdate: () => void; onPin: () => void }) {
   const [confirm, setConfirm] = useState(false);
+  const [confirmUpdate, setConfirmUpdate] = useState(false);
+  const [evalOpen, setEvalOpen] = useState(false);
   const state = p.running ? <span className="status status--ok">Running</span>
     : p.enabled ? <span className="status status--warn">On, not loaded</span> : <span className="status status--muted">Off</span>;
   return (
-    <li className="list__item" data-testid="plugin-row">
+    <li className="list__item plugin-row" data-testid="plugin-row">
       <div style={{ minWidth: 0 }}>
         <span className="list__title">{p.title}</span> {state}{!p.builtin && <span className="status status--accent" style={{ marginLeft: 6 }}>From git</span>}
         <p className="list__sub">
@@ -118,13 +122,20 @@ function PluginRow({ p, busy, onToggle, onRemove, onUpdate }: { p: InstalledPlug
         </p>
       </div>
       <div className="row" style={{ flexWrap: 'nowrap' }}>
-        {!p.builtin && p.url && <button type="button" className="btn" disabled={busy} onClick={onUpdate}>Update…</button>}
+        {p.running && <button type="button" className="btn" aria-expanded={evalOpen} onClick={() => setEvalOpen(!evalOpen)}>🧪 Eval</button>}
+        {p.installed && p.url && (confirmUpdate
+          ? <button type="button" className="btn btn--dark" disabled={busy} title="Latest code of its branch; a backup first, rolled back if unhealthy"
+                    onClick={() => { setConfirmUpdate(false); onUpdate(); }}>Update to latest</button>
+          : <button type="button" className="btn" disabled={busy} onClick={() => setConfirmUpdate(true)}>Update</button>)}
+        {!p.builtin && p.url && <button type="button" className="link-btn" disabled={busy} onClick={onPin}
+                                        title="Check a branch or commit first">Pick version…</button>}
         <button type="button" className="btn" disabled={busy || (!p.installed && !p.builtin)} onClick={onToggle}>
           {p.enabled ? 'Turn off' : 'Turn on'}</button>
         {!p.builtin && (confirm
           ? <button type="button" className="btn btn--danger" disabled={busy} onClick={() => { setConfirm(false); onRemove(); }}>Confirm remove</button>
           : <button type="button" className="link-btn" disabled={busy} onClick={() => setConfirm(true)}>Remove</button>)}
       </div>
+      {evalOpen && <EvalPanel plugin={p.plugin} title={p.title} onClose={() => setEvalOpen(false)} />}
     </li>
   );
 }

@@ -1,7 +1,7 @@
 import type {
   Approval, AuditEvent, ChatMessage, Dashboard, HermesInfo, KnowledgeItem, SavedReply, SiteConfig, SiteSettings,
   StreamEvent, User, Conversation, ConversationMessage, Usage, PluginList, PluginCheck, PluginJob, ModelsOverview, ModelChoice, HermesModel,
-  OptionsList,
+  OptionsList, EvalRun, EvalSetup,
 } from './types';
 
 /** Base URL of agent-api. Empty = same origin (Vite dev proxy or Caddy in production). */
@@ -170,6 +170,14 @@ export const api = {
     request<PluginJob>(`/api/admin/plugins/${encodeURIComponent(key)}/toggle`, { method: 'POST', body: json({ enabled }) }),
   removePlugin: (key: string) =>
     request<PluginJob>(`/api/admin/plugins/${encodeURIComponent(key)}/remove`, { method: 'POST' }),
+  updatePlugin: (key: string) => request<PluginJob>(`/api/admin/plugins/${encodeURIComponent(key)}/update`, { method: 'POST' }),
+  evalSetup: (plugin: string) => request<EvalSetup>(`/api/admin/evals/${encodeURIComponent(plugin)}`),
+  saveEval: (plugin: string, prompt: string, criteria: string) =>
+    request<EvalSetup>(`/api/admin/evals/${encodeURIComponent(plugin)}`, { method: 'PUT', body: json({ prompt, criteria }) }),
+  resetEval: (plugin: string) => request<EvalSetup>(`/api/admin/evals/${encodeURIComponent(plugin)}`, { method: 'DELETE' }),
+  runEval: (plugin: string, prompt: string, criteria: string) =>
+    request<EvalRun>(`/api/admin/evals/${encodeURIComponent(plugin)}/run`, { method: 'POST', body: json({ prompt, criteria }) }),
+  evalRun: (id: string) => request<EvalRun>(`/api/admin/evals/runs/${encodeURIComponent(id)}`),
   pluginJob: (id: string) => request<PluginJob>(`/api/admin/plugins/jobs/${encodeURIComponent(id)}`),
 
   simliToken: (agent?: string) => request<{ sessionToken: string; maxSessionSeconds: number }>('/api/simli/token',

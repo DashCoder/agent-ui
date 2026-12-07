@@ -292,3 +292,16 @@
 .info-pop__prompt-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
 .btn--tiny { padding: 3px 10px; font-size: 12px; }
 @media (max-width: 640px) { .info-pop__panel { position: fixed; left: 16px; right: 16px; top: 80px; width: auto; } }
+
+/* Plugins page: Eval (LLM-as-a-judge) under a plugin's row */
+.plugin-row { flex-wrap: wrap; }
+.eval { flex-basis: 100%; margin-top: 12px; padding: 14px; border-radius: 8px; border: 1px solid rgba(var(--adm-ink-rgb), 0.10);
+  background: var(--adm-subtle); }
+.eval textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.eval__criteria { margin-top: 8px; }
+.eval__criteria summary, .eval__history summary, .eval__result summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.eval__result { margin-top: 12px; }
+.eval__checks { margin: 6px 0 8px; padding-left: 4px; list-style: none; display: grid; gap: 4px; font-size: 14px; }
+.eval__reply { white-space: pre-wrap; font: inherit; font-size: 14px; background: var(--adm-surface); padding: 10px; border-radius: 6px;
+  max-height: 320px; overflow: auto; margin: 6px 0 0; }
+.eval__history { margin-top: 10px; }

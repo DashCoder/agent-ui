@@ -11,6 +11,9 @@ export interface MockState {
   knowledge: { id: string; kind: string; value: string; created_at: number }[];
   lastSend?: { text: string; learn: boolean; agent?: string; model?: string };
   chatModels?: string[];
+  evals: Record<string, { prompt: string; criteria: string }>;
+  evalResults: any[];
+  evalRun?: any;
   sessionAgent?: string;
   plugins: any[];
   jobs: any[];
@@ -44,7 +47,7 @@ function sse(events: object[]) {
 
 export async function mockApi(page: Page, opts: Partial<MockState> = {}): Promise<MockState> {
   const state: MockState = {
-    loggedIn: false, saved: [], knowledge: [], jobs: [], installerReady: true, log: [],
+    loggedIn: false, saved: [], knowledge: [], jobs: [], installerReady: true, log: [], evals: {}, evalResults: [],
     models: [{ id: 'demo', name: 'Demo agent', uses: 'Writes demo things', default: { provider: 'bedrock', model: 'eu.claude' },
                providers: ['ollama', 'openrouter', 'bedrock'], warnings: { openrouter: 'Demo text is sent to OpenRouter.' },
                current: { provider: 'bedrock', model: 'eu.claude' }, label: 'eu.claude (AWS Bedrock)' }],
@@ -52,7 +55,7 @@ export async function mockApi(page: Page, opts: Partial<MockState> = {}): Promis
               kinds: { openrouter: 'OpenRouter', ollama: 'Local model (Ollama)', anthropic: 'Anthropic (Claude API)', bedrock: 'Claude on AWS Bedrock' },
               mode: 'hermes', file: '/Users/aiagents/.hermes/config.yaml', label: 'anthropic/claude-sonnet-4.5 (OpenRouter)' },
     plugins: [
-      { key: 'demo', repo: 'demo-agent', plugin: 'demo', title: 'Demo agent', url: '', ref: '', commit: '', builtin: true,
+      { key: 'demo', repo: 'demo-agent', plugin: 'demo', title: 'Demo agent', url: 'https://github.com/DashCoder/demo-agent', ref: 'main', commit: '', builtin: true,
         installed: true, enabled: true, running: true, version: '1.0.0' },
       { key: 'myext', repo: 'my-ext', plugin: 'myext', title: 'My extension', url: 'https://github.com/DashCoder/my-ext',
         ref: 'main', commit: 'abc1234def', builtin: false, installed: true, enabled: false, running: false, version: '0.1.0' },
@@ -270,8 +273,35 @@ export async function mockApi(page: Page, opts: Partial<MockState> = {}): Promis
       if (!body.settings?.SALES_CRM_TOKEN) return json(route, { detail: 'missing setting' }, 400);
       return json(route, queue('add', 'sales', { title: 'Sam', commit: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432' }));
     }
-    const toggle = path.match(/^\/api\/admin\/plugins\/(\w+)\/(toggle|remove)$/);
-    if (toggle) return json(route, queue(toggle[2] === 'remove' ? 'remove' : body.enabled ? 'enable' : 'disable', toggle[1]));
+    const toggle = path.match(/^\/api\/admin\/plugins\/(\w+)\/(toggle|remove|update)$/);
+    if (toggle) return json(route, queue(toggle[2] === 'toggle' ? (body.enabled ? 'enable' : 'disable') : toggle[2], toggle[1]));
+    // Eval (LLM-as-a-judge): a default test, saved changes, and a run that finishes on the second poll
+    const DEF = { prompt: 'Write a demo note', criteria: '1. It answers the question.' };
+    const evm = path.match(/^\/api\/admin\/evals\/(\w+)$/);
+    if (evm && evm[1] !== 'runs') {
+      const saved = state.evals[evm[1]];
+      if (method === 'PUT') state.evals[evm[1]] = { prompt: body.prompt, criteria: body.criteria };
+      if (method === 'DELETE') delete state.evals[evm[1]];
+      const cur = state.evals[evm[1]] ?? (method === 'PUT' ? body : null) ?? saved ?? null;
+      const own = method === 'DELETE' ? null : cur;
+      return json(route, { plugin: evm[1], agent: 'Demo agent', prompt: own?.prompt ?? DEF.prompt, criteria: own?.criteria ?? DEF.criteria,
+        custom: !!own, defaults: DEF, judge: 'google/gemini-2.5-flash (OpenRouter)', results: state.evalResults, running: null });
+    }
+    if (path.match(/^\/api\/admin\/evals\/\w+\/run$/)) {
+      state.evalRun = { id: 'ev1', plugin: 'demo', status: 'running', step: 'Asking the agent…', startedAt: now(), prompt: body.prompt,
+        criteria: body.criteria, polls: 0 };
+      return json(route, state.evalRun);
+    }
+    if (path === '/api/admin/evals/runs/ev1') {
+      const r = state.evalRun;
+      if (++r.polls >= 2 && r.status === 'running') {
+        Object.assign(r, { status: 'done', step: undefined, reply: 'Saved your demo note.', steps: ['Asking Demo agent…'], agentMs: 3200,
+          score: 4, pass: true, summary: 'It did what was asked.', checks: [{ criterion: 'Answers it', ok: true, note: 'Saved the note' }],
+          judge: 'google/gemini-2.5-flash (OpenRouter)' });
+        state.evalResults = [r];
+      }
+      return json(route, r);
+    }
     const jobm = path.match(/^\/api\/admin\/plugins\/jobs\/(\w+)$/);
     if (jobm) {
       const job = state.jobs.find((j) => j.id === jobm[1]);

@@ -379,3 +379,31 @@ test('a collapsed admin menu stays collapsed after visiting the chat', async ({ 
   await page.reload();
   await expect(collapse).toBeVisible();
 });
+
+
+test('plugins: every installed agent can be updated from git, and evaluated by a judge model', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/admin/plugins');
+  const rows = page.getByTestId('plugin-row');
+  const demo = rows.filter({ hasText: 'Demo agent' });
+  await expect(demo.getByRole('button', { name: 'Update', exact: true })).toBeVisible();      // built-in, not "From git"
+  await demo.getByRole('button', { name: 'Update', exact: true }).click();
+  await demo.getByRole('button', { name: 'Update to latest' }).click();
+  await expect(page.getByTestId('plugin-job')).toContainText('Update demo');
+  expect(state.jobs[0]).toMatchObject({ action: 'update', name: 'demo' });
+
+  await demo.getByRole('button', { name: '🧪 Eval' }).click();
+  const ev = page.getByTestId('eval-panel');
+  await expect(ev.getByLabel('Test prompt')).toHaveValue('Write a demo note');
+  await ev.getByLabel('Test prompt').fill('Write a note about Acme');
+  await ev.getByRole('button', { name: 'Save prompt' }).click();
+  await expect(ev.getByText('Your own test')).toBeVisible();
+  expect(state.evals.demo.prompt).toBe('Write a note about Acme');
+  await ev.getByRole('button', { name: '▶ Run eval' }).click();
+  await expect(ev.getByTestId('eval-score')).toHaveText('4/5 · Pass');
+  await expect(ev).toContainText('It did what was asked.');
+  await expect(ev).toContainText('Answers it');
+  await ev.getByRole('button', { name: 'Reset to default' }).click();
+  await expect(ev.getByLabel('Test prompt')).toHaveValue('Write a demo note');
+  await expect(ev.getByText('Your own test')).toHaveCount(0);
+});

@@ -153,9 +153,19 @@ export interface InstalledPlugin {
   builtin: boolean; installed: boolean; enabled: boolean; running: boolean; version: string | null;
 }
 export interface PluginJob {
-  id: string; action: 'add' | 'enable' | 'disable' | 'remove'; status: 'queued' | 'running' | 'done' | 'failed';
+  id: string; action: 'add' | 'enable' | 'disable' | 'remove' | 'update'; status: 'queued' | 'running' | 'done' | 'failed';
   name: string; title?: string; url?: string; commit?: string; createdAt: number; finishedAt?: number; exitCode?: number;
   by?: string; log?: string;
+}
+export interface EvalCheck { criterion: string; ok: boolean; note: string }
+export interface EvalRun {
+  id: string; plugin: string; status: 'running' | 'done' | 'failed'; step?: string; startedAt: number; finishedAt?: number;
+  prompt: string; criteria: string; reply?: string; steps?: string[]; agentError?: string | null; agentMs?: number;
+  score?: number; pass?: boolean; summary?: string; checks?: EvalCheck[]; judge?: string; error?: string;
+}
+export interface EvalSetup {
+  plugin: string; agent: string; prompt: string; criteria: string; custom: boolean;
+  defaults: { prompt: string; criteria: string }; judge: string; results: EvalRun[]; running: EvalRun | null;
 }
 export interface PluginList { plugins: InstalledPlugin[]; jobs: PluginJob[]; sources: string[]; installerReady: boolean }
 export interface PluginSetting { name: string; label?: string; help?: string; secret?: boolean; required?: boolean }
