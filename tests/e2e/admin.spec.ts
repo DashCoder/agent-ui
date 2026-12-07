@@ -412,3 +412,13 @@ test('plugins: every installed agent can be updated from git, and evaluated by a
   await expect(ev.getByLabel('Test prompt')).toHaveValue('Write a demo note');
   await expect(ev.getByText('Your own test')).toHaveCount(0);
 });
+
+
+test('avatar page: upload a picture as the poster', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/admin/avatar');
+  await page.getByLabel('Upload a picture').setInputFiles({ name: 'me.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fake') });
+  await expect(page.getByText('✓ Picture saved.')).toBeVisible();
+  await expect(page.getByLabel('Picture (poster image URL)')).toHaveValue('/api/avatar/clips/poster_1a2b3c4d.jpg');
+  expect(state.settings.avatar.posterUrl).toBe('/api/avatar/clips/poster_1a2b3c4d.jpg');
+});

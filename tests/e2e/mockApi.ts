@@ -170,6 +170,10 @@ export async function mockApi(page: Page, opts: Partial<MockState> = {}): Promis
       stats: { conversations24h: 2, messages24h: 5, savedReplies: state.saved.length, knowledgeSources: state.knowledge.length },
       agent: { mode: 'mock', reachable: true },
     });
+    if (path === '/api/admin/avatar/poster' && method === 'POST') {
+      state.settings.avatar = { ...state.settings.avatar, posterUrl: '/api/avatar/clips/poster_1a2b3c4d.jpg' };
+      return json(route, { posterUrl: '/api/avatar/clips/poster_1a2b3c4d.jpg' });
+    }
     if (path === '/api/admin/avatar/clips' && method === 'POST') {
       const body = req.postData() ?? '';
       const kind = body.includes('name="kind"\r\n\r\ntalk') ? 'talk' : 'idle';

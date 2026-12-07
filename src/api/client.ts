@@ -171,6 +171,11 @@ export const api = {
   removePlugin: (key: string) =>
     request<PluginJob>(`/api/admin/plugins/${encodeURIComponent(key)}/remove`, { method: 'POST' }),
   updatePlugin: (key: string) => request<PluginJob>(`/api/admin/plugins/${encodeURIComponent(key)}/update`, { method: 'POST' }),
+  avatarPoster: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<{ posterUrl: string }>('/api/admin/avatar/poster', { method: 'POST', body: form });
+  },
   evalSetup: (plugin: string) => request<EvalSetup>(`/api/admin/evals/${encodeURIComponent(plugin)}`),
   saveEval: (plugin: string, prompt: string, criteria: string) =>
     request<EvalSetup>(`/api/admin/evals/${encodeURIComponent(plugin)}`, { method: 'PUT', body: json({ prompt, criteria }) }),

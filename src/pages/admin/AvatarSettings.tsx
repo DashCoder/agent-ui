@@ -5,6 +5,7 @@ import { useSiteConfig } from '../../hooks/useSiteConfig';
 import { useSpeech } from '../../hooks/useSpeech';
 import { PageHeader } from './AdminLayout';
 import { ClipHelp, ClipUpload } from './AvatarClips';
+import { api } from '../../api/client';
 import { lines, useSettings } from './useSettings';
 
 /** Microsoft Edge neural voices (free). Any other "xx-XX-NameNeural" voice also works. */
@@ -30,6 +31,16 @@ export function AvatarSettings() {
   const agents = (config.plugins ?? []).filter((p) => p.agentName);
   const speech = useSpeech(form.voice);
   const [previewTalking, setPreviewTalking] = useState(false);
+  const [posterBusy, setPosterBusy] = useState(false);
+  const [posterMsg, setPosterMsg] = useState<{ text: string; error?: boolean } | null>(null);
+  const uploadPoster = async (file: File) => {
+    setPosterBusy(true); setPosterMsg(null);
+    try {
+      const r = await api.avatarPoster(file);
+      setForm((f) => ({ ...f, posterUrl: r.posterUrl }));
+      setPosterMsg({ text: '✓ Picture saved.' });
+    } catch (e) { setPosterMsg({ text: (e as Error).message, error: true }); } finally { setPosterBusy(false); }
+  };
 
   useEffect(() => {
     if (!settings) return;
@@ -57,9 +68,21 @@ export function AvatarSettings() {
                   actions={<ClipHelp label="Help: make your 3 avatar videos" align="right" />} />
       <div className="two-col">
         <form className="panel form" onSubmit={submit}>
-          <label className="field"><span>Poster image URL</span>
-            <input value={form.posterUrl} onChange={(e) => setForm({ ...form, posterUrl: e.target.value })} />
-          </label>
+          <div className="field">
+            <label htmlFor="poster-url">Picture (poster image URL)</label>
+            <div className="poster-row">
+              {form.posterUrl && <img className="poster-row__thumb" src={form.posterUrl} alt="" />}
+              <input id="poster-url" value={form.posterUrl} onChange={(e) => setForm({ ...form, posterUrl: e.target.value })} />
+              <label className={`btn poster-row__upload ${posterBusy ? 'is-busy' : ''}`}>
+                {posterBusy ? 'Uploading…' : 'Upload image'}
+                <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload a picture" disabled={posterBusy}
+                       onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadPoster(f); e.target.value = ''; }} />
+              </label>
+            </div>
+            <span className="muted small">Shown before the clips load, and as the face when there are none. A JPG, PNG or WebP
+              photo (up to 15 MB) is cropped to a square around the face and saved straight away.</span>
+            {posterMsg && <span className={posterMsg.error ? 'form-error' : 'muted small'} role={posterMsg.error ? 'alert' : 'status'}>{posterMsg.text}</span>}
+          </div>
           <div className="clip-help-row"><span className="muted small">Clips are short looping videos of the face.</span>{' '}
             <ClipHelp /></div>
           <label className="field"><span>Idle (listening) clips — one URL per line</span>
