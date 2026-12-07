@@ -80,6 +80,8 @@ export interface AgentUIPlugin {
 
 export interface ChatCommand {
   label: string; hint?: string;
+  /** Always on screen in the agent's chat (a bar above the message box), not only under the last message. */
+  pinned?: boolean;
   /** Returns the note's final Markdown; call update(markdown) to show progress before that (e.g. while a build runs). */
   run: (update: (markdown: string) => void) => Promise<string>;
 }

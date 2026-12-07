@@ -61,6 +61,8 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
   const name = one ? one.agentName ?? agent! : config.assistant.name;
   const quick = one?.quickReplies?.length ? one.quickReplies : config.quickReplies;
   const instant = PLUGINS.filter((p) => p.chatCommands && (!one || one.name === p.id)).flatMap((p) => p.chatCommands!);
+  // pinned commands stay on screen in that agent's own chat (e.g. Nora's "Show tasks")
+  const pinned = one ? instant.filter((c) => c.pinned) : [];
   const embedded = savedPlacement === 'inline';
   useEffect(() => { if (!embedded) document.title = name; }, [name, embedded]);
 
@@ -275,6 +277,14 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
                 {chat.progress ?? `${name} is typing…`}</span>
             )}
           </div>
+          {pinned.length > 0 && (
+            <div className="sl-pinned" role="group" aria-label="Always here">
+              {pinned.map((c) => (
+                <button key={c.label} type="button" className="sl-btn" title={c.hint} onClick={() => void runInstant(c)}>
+                  ⚡ {c.label}</button>
+              ))}
+            </div>
+          )}
           <Composer assistantName={name} streaming={chat.streaming} onStop={chat.stop} onSend={send}
                     commands={commands} learn={learn} onLearn={setLearn}
                     models={models} model={useModel} onModel={pickModel} />
