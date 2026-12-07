@@ -53,7 +53,8 @@ export function AvatarSettings() {
 
   return (
     <>
-      <PageHeader title="Avatar" subtitle="The face visitors see. Use looping clips of a real presenter for a professional look." />
+      <PageHeader title="Avatar" subtitle="The face visitors see. Use looping clips of a real presenter for a professional look."
+                  actions={<ClipHelp label="Help: make your 3 avatar videos" align="right" />} />
       <div className="two-col">
         <form className="panel form" onSubmit={submit}>
           <label className="field"><span>Poster image URL</span>

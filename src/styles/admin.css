@@ -305,3 +305,4 @@
 .eval__reply { white-space: pre-wrap; font: inherit; font-size: 14px; background: var(--adm-surface); padding: 10px; border-radius: 6px;
   max-height: 320px; overflow: auto; margin: 6px 0 0; }
 .eval__history { margin-top: 10px; }
+.info-pop__panel--right { left: auto; right: 0; }

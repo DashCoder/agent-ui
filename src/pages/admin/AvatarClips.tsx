@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { api } from '../../api/client';
 
 /** A small "?" style button that opens a panel next to it; closes on Esc or a click outside. */
-export function InfoPopover({ label, title, children }: { label: string; title: string; children: ReactNode }) {
+export function InfoPopover({ label, title, children, align = 'left' }: { label: string; title: string; children: ReactNode;
+  align?: 'left' | 'right' }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -18,7 +19,7 @@ export function InfoPopover({ label, title, children }: { label: string; title: 
       <button type="button" className="info-pop__btn" aria-expanded={open} aria-haspopup="dialog"
               onClick={() => setOpen(!open)}>ⓘ {label}</button>
       {open && (
-        <div className="info-pop__panel" role="dialog" aria-label={title}>
+        <div className={`info-pop__panel info-pop__panel--${align}`} role="dialog" aria-label={title}>
           <div className="info-pop__head">
             <strong>{title}</strong>
             <button type="button" className="info-pop__close" aria-label="Close" onClick={() => setOpen(false)}>×</button>
@@ -30,9 +31,21 @@ export function InfoPopover({ label, title, children }: { label: string; title: 
   );
 }
 
-const IDLE_PROMPT = `Animate this exact photo. Locked-off camera, no zoom, no pan, no cuts. Head and shoulders, face centred in the frame, with space above the head and on both sides. The person stays in the same position, framing, lighting and background throughout. They are listening attentively: natural blinking, slight breathing, a small occasional nod and a subtle friendly expression. Mouth closed, not speaking. The last frame returns to the exact pose of the first frame so the clip loops seamlessly. 8 seconds. No audio, no music, no text.`;
+const BASE = 'Animate this exact photo. Locked-off camera, no zoom, no pan, no cuts. Head and shoulders, face centred in '
+  + 'the frame, with space above the head and on both sides. The person stays in the same position, framing, lighting and '
+  + 'background throughout.';
+const END = 'The last frame returns to the exact pose of the first frame so the clip loops seamlessly. 8 seconds. No audio, '
+  + 'no music, no text or subtitles.';
 
-const TALK_PROMPT = `Animate this exact photo. Locked-off camera, no zoom, no pan, no cuts. Head and shoulders, face centred in the frame, with space above the head and on both sides. The person stays in the same position, framing, lighting and background throughout. They are talking to the viewer in a calm, friendly way: natural mouth movement as if speaking, occasional blinks, small head movements, no hand gestures. Start and end with the mouth closed in the exact pose of the first frame so the clip loops seamlessly. 8 seconds. No audio, no music, no subtitles.`;
+/** The three videos the avatar needs: one to listen, two to talk (so replies don't look repetitive). */
+export const VIDEOS = [
+  { n: 1, name: 'Listening', kind: 'Idle (listening)',
+    text: `${BASE} They are listening attentively: natural blinking, slight breathing, a small occasional nod and a subtle friendly expression. Mouth closed, not speaking. ${END}` },
+  { n: 2, name: 'Talking', kind: 'Talking',
+    text: `${BASE} They are talking to the viewer in a calm, friendly way: natural mouth movement as if speaking, occasional blinks, small head movements, no hand gestures. Start and end with the mouth closed. ${END}` },
+  { n: 3, name: 'Talking, with a smile', kind: 'Talking',
+    text: `${BASE} They are explaining something warmly to the viewer: natural mouth movement as if speaking, a brief smile midway, a small nod, light eyebrow expression, no hand gestures. Start and end with the mouth closed. ${END}` },
+];
 
 function CopyPrompt({ name, text }: { name: string; text: string }) {
   const [copied, setCopied] = useState(false);
@@ -40,7 +53,7 @@ function CopyPrompt({ name, text }: { name: string; text: string }) {
     <div className="info-pop__prompt">
       <div className="info-pop__prompt-head">
         <span>{name}</span>
-        <button type="button" className="btn btn--soft btn--tiny" onClick={() => {
+        <button type="button" className="btn btn--soft btn--tiny" aria-label={`Copy the prompt for ${name}`} onClick={() => {
           void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
         }}>{copied ? 'Copied' : 'Copy'}</button>
       </div>
@@ -49,30 +62,35 @@ function CopyPrompt({ name, text }: { name: string; text: string }) {
   );
 }
 
-/** How to make clips: with Gemini (Veo) from a photo, or by recording yourself. */
-export function ClipHelp() {
+/** ❓ How to make the avatar's 3 videos with a video model (Gemini/Veo, Sora, Runway, Kling…) from one photo. */
+export function ClipHelp({ label = 'How to make clips', align = 'left' }: { label?: string; align?: 'left' | 'right' }) {
   return (
-    <InfoPopover label="How to make clips" title="Making avatar clips">
-      <p>The avatar plays <b>idle</b> clips while it listens and <b>talking</b> clips while it replies. Make 2–3 of
-        each, all with the same framing and light, so the switch between them can't be seen. Upload them with <b>Upload a clip</b>:
-        the server makes each one loop smoothly, square, without sound.</p>
-      <h4>With Gemini, from a photo</h4>
+    <InfoPopover label={label} title="Make your 3 avatar videos" align={align}>
+      <p>The avatar needs <b>3 short videos</b> of the same face: one where it <b>listens</b> and two where it
+        <b> talks</b> (two, so replies don't look repetitive). A video model makes them from one photo in a few minutes.</p>
+      <h4>1. Get ready</h4>
       <ol>
-        <li>Start from a front-facing head-and-shoulders photo, plain background, mouth closed.</li>
-        <li>In Gemini choose <b>Video</b> (Veo), 16:9, 720p, and add the photo.</li>
-        <li>Paste a prompt below. Change one small thing per clip for variety (e.g. "a brief smile midway").</li>
-        <li>Download the video and upload it with <b>Upload a clip</b>: it's added to the Idle or Talking list for you,
-          nothing to type. Regenerate any clip whose face or light drifts from the photo.</li>
+        <li><b>One photo</b>: front-facing, head and shoulders, plain background, good light, mouth closed. Use it for all 3 videos.</li>
+        <li><b>A video model that animates a photo</b>, e.g. Gemini (choose <b>Video</b>, Veo), OpenAI Sora, Runway or Kling.</li>
+        <li><b>Settings</b>: 16:9 (or square if offered), 720p, about 8 seconds, sound off if there's a switch.</li>
       </ol>
-      <CopyPrompt name="Idle (listening)" text={IDLE_PROMPT} />
-      <CopyPrompt name="Talking" text={TALK_PROMPT} />
-      <h4>Recording yourself</h4>
+      <h4>2. Make the 3 videos</h4>
+      <p className="small" style={{ margin: '0 0 4px' }}>For each one: add the photo, paste its prompt, generate, and download the video.</p>
+      {VIDEOS.map((v) => <CopyPrompt key={v.n} name={`Video ${v.n}: ${v.name}`} text={v.text} />)}
+      <p className="muted small">If the face, light or framing drifts from the photo, generate that video again: the
+        avatar switches between them and any difference shows.</p>
+      <h4>3. Upload them here</h4>
       <ol>
-        <li>Phone on a stand at eye level, landscape, face in the middle, light from the front.</li>
-        <li>Idle: 10–15 s listening, nodding slightly. Talking: 10–15 s speaking naturally. Start and end in the same pose.</li>
-        <li>Upload each recording. Sound is removed; the voice comes from the Voice setting.</li>
+        <li>Under <b>Upload a clip</b>, choose <b>Video 1</b> and pick <b>Idle (listening)</b>; then <b>Video 2</b> and
+          <b> Video 3</b> as <b>Talking</b>. Keep "Skip the first half-second" ticked.</li>
+        <li>Each is made into a smooth, square loop without sound and added to the lists by itself. Nothing to type.</li>
+        <li>Check the <b>Preview</b>: tick <i>Preview talking state</i> to see the talking videos.</li>
       </ol>
-      <p className="muted small">Only use a face you have the right to use. Gemini won't animate public figures or children.</p>
+      <h4>Or record yourself</h4>
+      <p className="small">Phone on a stand at eye level, face in the middle, light from the front. Record 10–15 s listening and
+        two takes of 10–15 s talking, starting and ending in the same pose. Upload them the same way; sound is removed (the voice
+        comes from the Voice setting).</p>
+      <p className="muted small">Only use a face you have the right to use. Video models won't animate public figures or children.</p>
     </InfoPopover>
   );
 }

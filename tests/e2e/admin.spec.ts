@@ -153,12 +153,17 @@ test('avatar page lets the admin pick and test a natural voice', async ({ page }
 test('avatar page: how-to popover and uploading a clip adds it to the list', async ({ page }) => {
   const state = await mockApi(page, { loggedIn: true });
   await page.goto('/admin/avatar');
-  await page.getByRole('button', { name: 'ⓘ How to make clips' }).click();
-  const help = page.getByRole('dialog', { name: 'Making avatar clips' });
-  await expect(help).toContainText('With Gemini, from a photo');
-  await expect(help).toContainText('Idle (listening)');
+  await page.getByRole('button', { name: 'ⓘ Help: make your 3 avatar videos' }).click();      // at the top of the page
+  const help = page.getByRole('dialog', { name: 'Make your 3 avatar videos' });
+  for (const t of ['Video 1: Listening', 'Video 2: Talking', 'Video 3: Talking, with a smile', 'Upload them here']) {
+    await expect(help).toContainText(t);
+  }
+  await expect(help.getByRole('button', { name: 'Copy the prompt for Video 3: Talking, with a smile' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(help).toBeHidden();
+  await page.getByRole('button', { name: 'ⓘ How to make clips' }).click();                    // the same help by the clip lists
+  await expect(page.getByRole('dialog', { name: 'Make your 3 avatar videos' })).toContainText('Video 1: Listening');
+  await page.keyboard.press('Escape');
 
   const upload = page.getByRole('form', { name: 'Upload a clip' });
   await expect(upload.getByRole('button', { name: 'Upload' })).toBeDisabled();
