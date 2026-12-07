@@ -26,6 +26,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/" element={<ChatPage />} />
+      <Route path="/chat" element={<ChatPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<Dashboard />} />

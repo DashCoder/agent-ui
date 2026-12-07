@@ -354,3 +354,32 @@
   .sl-model { order: 99; margin: 0 0 0 auto; }
 }
 .sl-pinned { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 20px 6px; }
+
+/* One-click switch to another agent, under the avatar */
+.sl-agents { display: flex; flex-wrap: wrap; gap: 6px; }
+.sl-agents__link { font-size: 13px; padding: 4px 10px; border-radius: 999px; text-decoration: none; color: var(--s-side-text);
+  border: 1px solid rgb(255 255 255 / 22%); }
+.sl-agents__link:hover { background: var(--s-side-hover); color: #fff; }
+.sl-agents__link.is-on { background: #fff; color: var(--s-aubergine); border-color: #fff; font-weight: 700; }
+
+/* The start page: a tile per agent */
+.home { min-height: 100dvh; background: var(--c-page); color: var(--c-text); font-family: var(--font-slack); }
+.home__head { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; background: var(--s-side); }
+.home__brand { color: #fff; font-weight: 900; font-size: 18px; }
+.home__admin { color: var(--s-side-text); text-decoration: none; font-size: 14px; }
+.home__main { max-width: 1040px; margin: 0 auto; padding: 32px 16px 48px; }
+.home__main h1 { margin: 0 0 6px; font-size: 28px; }
+.home__sub { margin: 0 0 22px; color: var(--c-muted); }
+.home__tiles { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.home-tile__link { display: grid; grid-template-columns: 56px 1fr; grid-template-rows: 1fr auto; gap: 6px 14px; height: 100%;
+  box-sizing: border-box; padding: 16px; border-radius: 14px; background: var(--c-surface); border: 1px solid var(--c-border);
+  text-decoration: none; color: inherit; transition: box-shadow .15s, transform .15s; }
+.home-tile__link:hover, .home-tile__link:focus-visible { box-shadow: 0 6px 20px rgb(0 0 0 / 10%); transform: translateY(-1px); }
+.home-tile__pic { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; grid-row: span 2; background: var(--c-card); }
+.home-tile__body { display: grid; gap: 4px; align-content: start; }
+.home-tile__name { font-weight: 900; font-size: 18px; }
+.home-tile__intro { font-size: 14px; line-height: 1.45; color: var(--c-muted); }
+.home-tile__ask { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--c-chip-text); }
+.home-tile__go { justify-self: end; font-weight: 700; font-size: 14px; color: var(--c-primary); }
+.home-tile--lead .home-tile__link { border-color: var(--c-chip-border); background: var(--c-chip-bg); }
+@media (max-width: 560px) { .home__main h1 { font-size: 22px; } }

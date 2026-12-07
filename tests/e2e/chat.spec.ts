@@ -5,7 +5,7 @@ import { mockApi, SITE } from './mockApi';
 test.describe('visitor chat', () => {
   test('shows the avatar, greeting, quick replies and composer', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/');
+    await page.goto('/chat');
     await expect(page.getByTestId('avatar')).toBeVisible();
     await expect(page.getByTestId('msg-assistant').first()).toContainText("Hi! I'm Builder");
     for (const q of ['🔐 Save my work', 'What services do you offer?', 'What areas do you cover?']) {
@@ -22,7 +22,7 @@ test.describe('visitor chat', () => {
 
   test('a quick reply streams an answer that can be saved and removed', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/');
+    await page.goto('/chat');
     await page.getByRole('button', { name: 'What are your rates?' }).click();
     const reply = page.getByTestId('msg-assistant').nth(1);
     await expect(reply).toHaveText(/Plans start at £49 per month\./);
@@ -40,7 +40,7 @@ test.describe('visitor chat', () => {
 
   test('typing a message sends the learn flag', async ({ page }) => {
     const state = await mockApi(page);
-    await page.goto('/');
+    await page.goto('/chat');
     const learn = page.getByLabel('Learn and improve');
     await expect(learn).not.toBeChecked();
     await learn.check({ force: true });
@@ -54,7 +54,7 @@ test.describe('visitor chat', () => {
 
   test('risky actions ask for approval', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/');
+    await page.goto('/chat');
     await page.getByLabel('Message Builder').fill('delete old logs');
     await page.keyboard.press('Enter');
     const card = page.getByTestId('approval');
@@ -66,7 +66,7 @@ test.describe('visitor chat', () => {
 
   test('save my work links an email with a code', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/');
+    await page.goto('/chat');
     await page.getByRole('button', { name: '🔐 Save my work' }).click();
     await page.getByPlaceholder('you@example.com').fill('jo@example.com');
     await page.getByRole('button', { name: 'Send code' }).click();
@@ -78,7 +78,7 @@ test.describe('visitor chat', () => {
 
   test('the chevron hides and shows the avatar', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/');
+    await page.goto('/chat');
     await page.getByRole('button', { name: 'Hide avatar' }).click();
     await expect(page.getByTestId('avatar')).toHaveCount(0);
     await page.getByRole('button', { name: 'Show avatar' }).click();
@@ -87,7 +87,7 @@ test.describe('visitor chat', () => {
 
   test('no horizontal scrolling', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/');
+    await page.goto('/chat');
     await expect(page.getByTestId('msg-assistant').first()).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
@@ -103,14 +103,14 @@ test.describe('live avatar switch', () => {
 
   test('is hidden unless the admin has switched Simli on', async ({ page }) => {
     await mockApi(page);
-    await page.goto('/');
+    await page.goto('/chat');
     await expect(page.getByTestId('avatar')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Live avatar' })).toHaveCount(0);
   });
 
   test('remembers the choice and falls back to video when Simli fails', async ({ page }) => {
     await mockApi(page, { settings: withSimli() });
-    await page.goto('/');
+    await page.goto('/chat');
     const live = page.getByRole('button', { name: 'Live avatar' });
     await expect(live).toHaveAttribute('aria-pressed', 'false');
     await live.click();
@@ -126,7 +126,7 @@ test.describe('live avatar switch', () => {
     const settings = structuredClone(SITE) as any;
     settings.avatar.simliAgents = ['kpi'];                  // the site itself has no live face
     const state = await mockApi(page, { settings });
-    await page.goto('/');
+    await page.goto('/chat');
     await expect(page.getByRole('button', { name: 'Live avatar' })).toHaveCount(0);
     await page.goto('/?agent=kpi');
     await page.getByRole('button', { name: 'Live avatar' }).click();
@@ -141,7 +141,7 @@ test('every avatar clip is preloaded once, so switching clips never reloads a vi
   settings.avatar.idleVideos = ['/avatar/idle_1.mp4', '/avatar/idle_2.mp4'];
   settings.avatar.talkVideos = ['/avatar/talk_1.mp4', '/avatar/talk_2.mp4', '/avatar/talk_3.mp4'];
   await mockApi(page, { settings });
-  await page.goto('/');
+  await page.goto('/chat');
   const clips = page.getByTestId('avatar').locator('video.avatar__clip');
   await expect(clips).toHaveCount(5);
   await expect(page.getByTestId('avatar').locator('video.avatar__clip.is-visible')).toHaveCount(1);
@@ -150,7 +150,7 @@ test('every avatar clip is preloaded once, so switching clips never reloads a vi
 
 test('links show as short labels and agent files become downloads', async ({ page }) => {
   await mockApi(page);
-  await page.goto('/');
+  await page.goto('/chat');
   await page.getByPlaceholder(/Message/).fill('make a mascot');
   await page.getByRole('button', { name: 'Send' }).click();
   const reply = page.getByTestId('msg-assistant').nth(1);
@@ -166,7 +166,7 @@ test('links show as short labels and agent files become downloads', async ({ pag
 
 test('replies read cleanly: lists, and tool names in plain words', async ({ page }) => {
   await mockApi(page);
-  await page.goto('/');
+  await page.goto('/chat');
   await page.getByPlaceholder(/Message/).fill('List your tools');
   await page.getByRole('button', { name: 'Send' }).click();
   const reply = page.getByTestId('msg-assistant').last();
@@ -178,7 +178,7 @@ test('replies read cleanly: lists, and tool names in plain words', async ({ page
 
 test('remove one question and its answer, then clear the whole chat', async ({ page }) => {
   const state = await mockApi(page);
-  await page.goto('/');
+  await page.goto('/chat');
   const box = page.getByPlaceholder(/Message/);
   for (const q of ['What are your rates?', 'Hello there']) {
     await box.fill(q);
@@ -201,7 +201,7 @@ test('remove one question and its answer, then clear the whole chat', async ({ p
 
 test('the avatar sidebar collapses for a wider conversation, and the choice is remembered', async ({ page }) => {
   await mockApi(page);
-  await page.goto('/');
+  await page.goto('/chat');
   const list = page.getByTestId('transcript-box');
   const before = (await list.boundingBox())!.width;
   await page.getByRole('button', { name: 'Hide avatar' }).click();
@@ -216,7 +216,7 @@ test('the avatar sidebar collapses for a wider conversation, and the choice is r
 
 test('Slack-style message box: formatting, emoji, mention, shortcuts and Enter to send', async ({ page }) => {
   const state = await mockApi(page);
-  await page.goto('/');
+  await page.goto('/chat');
   const box = page.getByLabel('Message Builder');
   if (await page.getByRole('button', { name: 'Show formatting' }).isVisible()) {
     await page.getByRole('button', { name: 'Show formatting' }).click();
@@ -263,7 +263,7 @@ test("an agent's own chat (View site from Kai): its name, greeting and quick rep
 
 test('numbered lists count 1, 2, 3 even when the agent writes "1." for every item with blank lines between', async ({ page }) => {
   await mockApi(page);
-  await page.goto('/');
+  await page.goto('/chat');
   await page.getByRole('textbox').fill('Give me content ideas');
   await page.keyboard.press('Enter');
   const reply = page.getByTestId('msg-assistant').nth(1);
@@ -277,7 +277,7 @@ test('numbered lists count 1, 2, 3 even when the agent writes "1." for every ite
 
 test('a link to a live preview reads "Open preview <project>-<ticket>"', async ({ page }) => {
   await mockApi(page);
-  await page.goto('/');
+  await page.goto('/chat');
   await page.getByRole('textbox').fill('Show me the preview of INA-25');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('msg-assistant').nth(1).getByRole('link', { name: 'Open preview agent-ui-ina-25' }))
@@ -286,7 +286,7 @@ test('a link to a live preview reads "Open preview <project>-<ticket>"', async (
 
 test('while a reply streams, a table is drawn only when it is complete', async ({ page }) => {
   await mockApi(page);
-  await page.goto('/');
+  await page.goto('/chat');
   const cases = await page.evaluate(async () => {
     const mod = '/src/components/RichText.tsx';   // served by the Vite dev server
     const { holdBackTable } = await import(/* @vite-ignore */ mod) as {
@@ -330,7 +330,7 @@ test('a table still arriving shows a spinner instead of jumping columns', async 
       return real(input, init);
     };
   });
-  await page.goto('/');
+  await page.goto('/chat');
   await page.getByRole('textbox').fill('Show half a scorecard');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('table-pending')).toContainText('Preparing the table');
@@ -341,7 +341,7 @@ test('a table still arriving shows a spinner instead of jumping columns', async 
 
 test('Jira ticket keys link to Jira, however the agent writes them', async ({ page }) => {
   await mockApi(page);
-  await page.goto('/');
+  await page.goto('/chat');
   await page.getByRole('textbox').fill('List my last 5 Jira tickets');
   await page.keyboard.press('Enter');
   const reply = page.getByTestId('msg-assistant').nth(1);
@@ -372,7 +372,7 @@ test('when the agents need a signed-in person, the chat offers sign-in by email 
     signed = true;
     return route.fulfill({ json: { email: 'axel@inagentic.ai' } });
   });
-  await page.goto('/');
+  await page.goto('/chat');
   await page.getByRole('textbox').first().fill('What are your rates?');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert')).toContainText('Please sign in to chat with the agents.');
@@ -389,7 +389,7 @@ test('when the agents need a signed-in person, the chat offers sign-in by email 
 
 test('the chat box picks Local or OpenRouter, and remembers it', async ({ page }) => {
   const state = await mockApi(page, { chatModels: ['local', 'openrouter'] });
-  await page.goto('/');
+  await page.goto('/chat');
   const pick = page.getByRole('radiogroup', { name: 'Model' });
   await expect(pick.getByRole('radio', { name: 'Local' })).toHaveAttribute('aria-checked', 'true');
   await pick.getByRole('radio', { name: 'OpenRouter' }).click();
@@ -403,7 +403,7 @@ test('the chat box picks Local or OpenRouter, and remembers it', async ({ page }
 
 test('no model switch when only one model is available', async ({ page }) => {
   await mockApi(page, { chatModels: ['local'] });
-  await page.goto('/');
+  await page.goto('/chat');
   await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
   await expect(page.getByRole('radiogroup', { name: 'Model' })).toHaveCount(0);
 });
@@ -413,7 +413,7 @@ test('uploaded clips play by themselves unless the admin turns that off', async 
   await page.route('**/clips/idle.webm', (route) => route.fulfill({ status: 200, contentType: 'video/webm', body: clip }));
   const state = await mockApi(page);
   state.settings.avatar = { ...state.settings.avatar, idleVideos: ['/clips/idle.webm'] };
-  await page.goto('/');
+  await page.goto('/chat');
   const video = page.locator('video.avatar__clip').first();
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
   await expect(page.getByRole('button', { name: 'Play avatar and voice' })).toBeVisible();   // voice is still opt-in
@@ -422,4 +422,22 @@ test('uploaded clips play by themselves unless the admin turns that off', async 
   await page.reload();
   await page.waitForTimeout(800);
   expect(await page.locator('video.avatar__clip').first().evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+});
+
+test('the start page shows a tile per agent; each chat can switch agent in one click', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Who would you like to talk to?' })).toBeVisible();
+  const tiles = page.getByRole('list', { name: 'Agents' });
+  await expect(tiles.getByRole('link')).toHaveCount(2);                    // the site's assistant and Kai
+  await expect(tiles.getByRole('link', { name: 'Chat with Kai' })).toContainText('Last 7 days');
+  await tiles.getByRole('link', { name: 'Chat with Kai' }).click();
+  await expect(page).toHaveURL(/\?agent=kpi$/);
+  const nav = page.getByRole('navigation', { name: 'Switch agent' });
+  await expect(nav.getByRole('link', { name: 'Kai' })).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('link', { name: 'Builder' }).click();
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(page.getByTestId('msg-assistant').first()).toContainText("Hi! I'm Builder");
+  await page.getByRole('navigation', { name: 'Switch agent' }).getByRole('link', { name: '🏠 All' }).click();
+  await expect(page.getByRole('list', { name: 'Agents' })).toBeVisible();
 });

@@ -4,8 +4,11 @@ import { api } from '../../api/client';
 import { AdminIcon } from '../../components/AdminIcons';
 import { BrandMark } from '../../components/Icons';
 import { useSiteConfig } from '../../hooks/useSiteConfig';
+import { load, store } from '../../lib/storage';
 import { BADGES_EVENT } from './badges';
 import { AgentContext, ALL, agentFor, buildAgents, hrefFor, switchTo, type Agent } from './agents';
+
+const NAV_KEY = 'agent-ui.adminNav';
 
 /**
  * The admin harness (DogRun Command look): dark top bar, light left menu with line icons and section headings, an
@@ -16,7 +19,16 @@ export function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
-  const [collapsed, setCollapsed] = useState(false);
+  // The menu stays as the admin left it (also after visiting the chat); narrow screens start collapsed.
+  const [collapsed, setCollapsedState] = useState(() => {
+    const saved = load<'' | 'open' | 'collapsed'>(NAV_KEY, '');
+    return saved ? saved === 'collapsed' : typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 760px)').matches;
+  });
+  const setCollapsed = (next: boolean | ((c: boolean) => boolean)) => setCollapsedState((c) => {
+    const v = typeof next === 'function' ? next(c) : next;
+    store(NAV_KEY, v ? 'collapsed' : 'open');
+    return v;
+  });
   const [badges, setBadges] = useState<Record<string, number>>({});
   const { all, agents } = useMemo(() => buildAgents(), []);
   const agentId = agentFor(location.pathname, location.search, agents);
@@ -31,8 +43,6 @@ export function AdminLayout() {
       .catch(() => setState('error'));
   }, [navigate, location.pathname, location.search]);
 
-  // Start collapsed on narrow screens so content keeps most of the width.
-  useEffect(() => { if (window.matchMedia('(max-width: 760px)').matches) setCollapsed(true); }, []);
 
   // Counts on menu items (e.g. emails waiting for review): refreshed when the agent or page changes, and when a page
   // calls refreshBadges() after changing something.

@@ -105,7 +105,7 @@ test.describe('admin console', () => {
     await name.fill('Ava');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByRole('status').first()).toHaveText('✓ Saved');
-    await page.goto('/');
+    await page.goto('/chat');
     await expect(page.getByPlaceholder('Message Ava')).toBeVisible();
   });
 
@@ -362,4 +362,20 @@ test('avatar page: the clips can be set not to play by themselves', async ({ pag
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('status').first()).toHaveText('Saved');
   expect(state.settings.avatar.autoplay).toBe(false);
+});
+
+test('a collapsed admin menu stays collapsed after visiting the chat', async ({ page }) => {
+  await mockApi(page, { loggedIn: true });
+  await page.goto('/admin');
+  const expand = page.getByRole('button', { name: 'Expand navigation' });
+  const collapse = page.getByRole('button', { name: 'Collapse navigation' });
+  await expect(expand.or(collapse)).toBeVisible();
+  if (await expand.isVisible()) await expand.click();          // phones start collapsed
+  await collapse.click();
+  await page.goto('/chat');
+  await page.goto('/admin');
+  await expect(expand).toBeVisible();
+  await expand.click();
+  await page.reload();
+  await expect(collapse).toBeVisible();
 });

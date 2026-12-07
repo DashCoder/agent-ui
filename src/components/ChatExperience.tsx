@@ -7,6 +7,7 @@ import { useSiteConfig } from '../hooks/useSiteConfig';
 import { useSpeech } from '../hooks/useSpeech';
 import { load, store } from '../lib/storage';
 import { PLUGINS } from '../plugins';
+import { AgentSwitcher } from './AgentHome';
 import { ApprovalCard } from './ApprovalCard';
 import { AvatarPanel } from './AvatarPanel';
 import type { AudioSink } from './SimliStage';
@@ -185,6 +186,7 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
                 <AvatarPanel avatar={config.avatar} talking={talking} onPlayingChange={onPlayingChange} onSink={onSink}
                              agent={one ? agent : undefined} />
               </div>
+              {!embedded && <AgentSwitcher current={one ? agent : ''} />}
               <div className="sl-side__who">
                 <span className="sl-side__name">{name}</span>
                 <span className={`sl-side__status ${chat.streaming || speech.speaking ? 'is-busy' : ''}`}>
