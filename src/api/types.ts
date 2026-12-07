@@ -27,6 +27,8 @@ export interface AvatarConfig {
   simliFormat?: 'square' | 'portrait' | 'landscape';
   /** Admin only: an agent's own face ID, e.g. { builder: '…' }. */
   simliFaces?: Record<string, string>;
+  /** An agent's own face (picture and clips), by plugin name. Missing or empty: the site's face. */
+  agents?: Record<string, { posterUrl: string; idleVideos: string[]; talkVideos: string[] }>;
   /** Public: agents that have their own live face. */
   simliAgents?: string[];
   /** Set by the server: true when Simli is configured, so visitors may switch it on. */

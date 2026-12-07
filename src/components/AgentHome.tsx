@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import type { SiteConfig } from '../api/types';
 import { useSiteConfig } from '../hooks/useSiteConfig';
+import { avatarFor } from '../lib/avatar';
 import { PLUGINS } from '../plugins';
 
 export interface ChatAgent { id: string; name: string; intro: string; examples: string[]; href: string }
@@ -42,7 +43,7 @@ export function AgentHome() {
   const tile = (a: ChatAgent, lead = false) => (
     <li key={a.id || 'main'} className={`home-tile ${lead ? 'home-tile--lead' : ''}`}>
       <Link to={a.href} className="home-tile__link" aria-label={`Chat with ${a.name}`}>
-        <img className="home-tile__pic" src={config.avatar.posterUrl} alt="" />
+        <img className="home-tile__pic" src={avatarFor(config.avatar, a.id || undefined).posterUrl} alt="" />
         <span className="home-tile__body">
           <span className="home-tile__name">{a.name}</span>
           <span className="home-tile__intro">{a.intro}</span>

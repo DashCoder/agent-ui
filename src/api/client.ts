@@ -90,7 +90,7 @@ export const api = {
   },
 
   /** Upload a video to become an avatar clip; onProgress gets 0–100 while it uploads, then the server makes the loop. */
-  avatarClip: (file: File, opts: { kind: 'idle' | 'talk'; shape: 'square' | 'wide' | 'tall'; skip: number },
+  avatarClip: (file: File, opts: { kind: 'idle' | 'talk'; shape: 'square' | 'wide' | 'tall'; skip: number; agent?: string },
                onProgress?: (pct: number) => void) =>
     new Promise<{ url: string; kind: 'idle' | 'talk'; seconds: number; posterUrl: string | null }>((resolve, reject) => {
       const form = new FormData();
@@ -98,6 +98,7 @@ export const api = {
       form.append('kind', opts.kind);
       form.append('shape', opts.shape);
       form.append('skip', String(opts.skip));
+      if (opts.agent) form.append('agent', opts.agent);
       const xhr = new XMLHttpRequest();
       xhr.open('POST', BASE + '/api/admin/avatar/clips');
       xhr.withCredentials = true;
@@ -171,9 +172,10 @@ export const api = {
   removePlugin: (key: string) =>
     request<PluginJob>(`/api/admin/plugins/${encodeURIComponent(key)}/remove`, { method: 'POST' }),
   updatePlugin: (key: string) => request<PluginJob>(`/api/admin/plugins/${encodeURIComponent(key)}/update`, { method: 'POST' }),
-  avatarPoster: (file: File) => {
+  avatarPoster: (file: File, agent = '') => {
     const form = new FormData();
     form.append('file', file);
+    if (agent) form.append('agent', agent);
     return request<{ posterUrl: string }>('/api/admin/avatar/poster', { method: 'POST', body: form });
   },
   evalSetup: (plugin: string) => request<EvalSetup>(`/api/admin/evals/${encodeURIComponent(plugin)}`),

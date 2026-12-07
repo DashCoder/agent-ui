@@ -98,7 +98,8 @@ export function ClipHelp({ label = 'How to make clips', align = 'left' }: { labe
 type Shape = 'square' | 'wide' | 'tall';
 
 /** Upload a video; the server turns it into a seamless loop and adds it to the avatar. */
-export function ClipUpload({ onAdded }: { onAdded: (r: { url: string; kind: 'idle' | 'talk'; posterUrl: string | null }) => void }) {
+export function ClipUpload({ onAdded, agent = '', agentName }: { onAdded: (r: { url: string; kind: 'idle' | 'talk'; posterUrl: string | null }) => void;
+  agent?: string; agentName?: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [kind, setKind] = useState<'idle' | 'talk'>('idle');
   const [shape, setShape] = useState<Shape>('square');
@@ -114,7 +115,7 @@ export function ClipUpload({ onAdded }: { onAdded: (r: { url: string; kind: 'idl
     if (!file) return;
     setError(null); setStatus(null); setProgress(0);
     try {
-      const r = await api.avatarClip(file, { kind, shape, skip: skipStart ? 0.5 : 0 }, setProgress);
+      const r = await api.avatarClip(file, { kind, shape, skip: skipStart ? 0.5 : 0, agent }, setProgress);
       setStatus(`Added a ${r.seconds} s ${kind === 'idle' ? 'idle' : 'talking'} clip.`);
       onAdded(r);
       setFile(null);
@@ -128,7 +129,7 @@ export function ClipUpload({ onAdded }: { onAdded: (r: { url: string; kind: 'idl
 
   return (
     <form className="panel form clip-upload" onSubmit={submit} aria-label="Upload a clip">
-      <h2 className="panel__title">Upload a clip</h2>
+      <h2 className="panel__title">Upload a clip{agentName ? ` for ${agentName}` : ''}</h2>
       <p className="muted small">A video from Gemini or your phone (up to 300 MB). It's made into a smooth loop and
         added to the lists on the left.</p>
       <label className="field"><span>Video file</span>

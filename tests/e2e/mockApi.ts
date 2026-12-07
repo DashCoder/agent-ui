@@ -171,8 +171,14 @@ export async function mockApi(page: Page, opts: Partial<MockState> = {}): Promis
       agent: { mode: 'mock', reachable: true },
     });
     if (path === '/api/admin/avatar/poster' && method === 'POST') {
-      state.settings.avatar = { ...state.settings.avatar, posterUrl: '/api/avatar/clips/poster_1a2b3c4d.jpg' };
-      return json(route, { posterUrl: '/api/avatar/clips/poster_1a2b3c4d.jpg' });
+      const who = (req.postData() ?? '').match(/name="agent"\r\n\r\n(\w+)/)?.[1];
+      const url = who ? `/api/avatar/clips/poster_${who}.jpg` : '/api/avatar/clips/poster_1a2b3c4d.jpg';
+      if (who) {
+        const agentsNow = state.settings.avatar.agents ?? {};
+        state.settings.avatar = { ...state.settings.avatar, agents: { ...agentsNow,
+          [who]: { idleVideos: [], talkVideos: [], ...agentsNow[who], posterUrl: url } } };
+      } else state.settings.avatar = { ...state.settings.avatar, posterUrl: url };
+      return json(route, { posterUrl: url });
     }
     if (path === '/api/admin/avatar/clips' && method === 'POST') {
       const body = req.postData() ?? '';

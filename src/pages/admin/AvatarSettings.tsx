@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type { AvatarConfig } from '../../api/types';
 import { AvatarPanel } from '../../components/AvatarPanel';
 import { useSiteConfig } from '../../hooks/useSiteConfig';
@@ -6,6 +7,7 @@ import { useSpeech } from '../../hooks/useSpeech';
 import { PageHeader } from './AdminLayout';
 import { ClipHelp, ClipUpload } from './AvatarClips';
 import { api } from '../../api/client';
+import { hasOwnFace } from '../../lib/avatar';
 import { lines, useSettings } from './useSettings';
 
 /** Microsoft Edge neural voices (free). Any other "xx-XX-NameNeural" voice also works. */
@@ -23,12 +25,15 @@ export const VOICES: { id: string; label: string }[] = [
 
 export function AvatarSettings() {
   const { settings, save, status, error } = useSettings();
-  const [form, setForm] = useState({ posterUrl: '', idle: '', talk: '', speakReplies: false, autoplay: true,
+  const [params, setParams] = useSearchParams();
+  const who = params.get('for') ?? '';                      // '' = the site's face; else one agent's own face
+  const [form, setForm] = useState({ posterUrl: '', idle: '', talk: '', useOwn: false, speakReplies: false, autoplay: true,
     voice: 'en-GB-RyanNeural',
     simliEnabled: false, simliFaceId: '', simliFormat: 'square' as NonNullable<AvatarConfig['simliFormat']>,
     simliFaces: {} as Record<string, string> });
   const { config } = useSiteConfig();
   const agents = (config.plugins ?? []).filter((p) => p.agentName);
+  const whoName = agents.find((a) => a.name === who)?.agentName;
   const speech = useSpeech(form.voice);
   const [previewTalking, setPreviewTalking] = useState(false);
   const [posterBusy, setPosterBusy] = useState(false);
@@ -36,8 +41,8 @@ export function AvatarSettings() {
   const uploadPoster = async (file: File) => {
     setPosterBusy(true); setPosterMsg(null);
     try {
-      const r = await api.avatarPoster(file);
-      setForm((f) => ({ ...f, posterUrl: r.posterUrl }));
+      const r = await api.avatarPoster(file, who);
+      setForm((f) => ({ ...f, posterUrl: r.posterUrl, useOwn: true }));
       setPosterMsg({ text: '✓ Picture saved.' });
     } catch (e) { setPosterMsg({ text: (e as Error).message, error: true }); } finally { setPosterBusy(false); }
   };
@@ -45,20 +50,32 @@ export function AvatarSettings() {
   useEffect(() => {
     if (!settings) return;
     const a = settings.avatar;
-    setForm({ posterUrl: a.posterUrl, idle: a.idleVideos.join('\n'), talk: a.talkVideos.join('\n'),
+    const own = who ? a.agents?.[who] : undefined;
+    const useOwn = !!own && !!(own.posterUrl || own.idleVideos?.length || own.talkVideos?.length);
+    const f = who ? (own ?? { posterUrl: '', idleVideos: [], talkVideos: [] }) : a;
+    setForm({ posterUrl: f.posterUrl, idle: f.idleVideos.join('\n'), talk: f.talkVideos.join('\n'), useOwn,
               speakReplies: a.speakReplies, autoplay: a.autoplay !== false, voice: a.voice || 'en-GB-RyanNeural',
               simliEnabled: !!a.simliEnabled, simliFaceId: a.simliFaceId ?? '', simliFormat: a.simliFormat ?? 'square',
               simliFaces: { ...(a.simliFaces ?? {}) } });
-  }, [settings]);
+  }, [settings, who]);
 
-  const preview: AvatarConfig = { posterUrl: form.posterUrl, idleVideos: lines(form.idle),
-                                  talkVideos: lines(form.talk), speakReplies: form.speakReplies, autoplay: form.autoplay,
+  const site = settings?.avatar;
+  const faceShown = !who || form.useOwn;     // an agent without its own face shows the site's
+  const preview: AvatarConfig = { posterUrl: !who ? form.posterUrl : faceShown ? form.posterUrl || (site?.posterUrl ?? '') : site?.posterUrl ?? '',
+                                  idleVideos: faceShown ? lines(form.idle) : site?.idleVideos ?? [],
+                                  talkVideos: faceShown ? lines(form.talk) : site?.talkVideos ?? [], speakReplies: form.speakReplies, autoplay: form.autoplay,
                                   voice: form.voice, simliEnabled: form.simliEnabled,
                                   simliFaceId: form.simliFaceId.trim(), simliFormat: form.simliFormat,
                                   simliFaces: Object.fromEntries(Object.entries(form.simliFaces).map(([k, v]) => [k, v.trim()])) };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (who) {
+      const own = form.useOwn ? { posterUrl: form.posterUrl.trim(), idleVideos: lines(form.idle), talkVideos: lines(form.talk) }
+        : { posterUrl: '', idleVideos: [], talkVideos: [] };
+      void save({ avatar: { agents: { [who]: own } } });
+      return;
+    }
     void save({ avatar: preview });
   };
 
@@ -66,8 +83,33 @@ export function AvatarSettings() {
     <>
       <PageHeader title="Avatar" subtitle="The face visitors see. Use looping clips of a real presenter for a professional look."
                   actions={<ClipHelp label="Help: make your 3 avatar videos" align="right" />} />
+      {agents.length > 0 && (
+        <nav className="face-for" aria-label="Whose avatar">
+          <span className="muted small">Avatar for</span>
+          {[{ id: '', label: 'All agents (default)' }, ...agents.map((a) => ({ id: a.name, label: a.agentName! }))].map((x) => (
+            <button key={x.id || 'default'} type="button" className={`btn ${who === x.id ? 'btn--dark' : 'btn--ghost'}`}
+                    aria-pressed={who === x.id} onClick={() => setParams(x.id ? { for: x.id } : {})}>
+              {x.label}{x.id && hasOwnFace(settings?.avatar ?? config.avatar, x.id) ? ' ●' : ''}</button>
+          ))}
+        </nav>
+      )}
       <div className="two-col">
         <form className="panel form" onSubmit={submit}>
+          {who && (
+            <div className="face-own">
+              <label className="check">
+                <input type="radio" name="face" checked={!form.useOwn} onChange={() => setForm({ ...form, useOwn: false })} />
+                {whoName} uses the default avatar
+              </label>
+              <label className="check">
+                <input type="radio" name="face" checked={form.useOwn} onChange={() => setForm({ ...form, useOwn: true })} />
+                {whoName} has its own picture and videos
+              </label>
+              <p className="muted small" style={{ margin: 0 }}>Voice and the live avatar are shared: change them under
+                {' '}<button type="button" className="link-btn" onClick={() => setParams({})}>All agents (default)</button>.</p>
+            </div>
+          )}
+          {faceShown && <>
           <div className="field">
             <label htmlFor="poster-url">Picture (poster image URL)</label>
             <div className="poster-row">
@@ -93,6 +135,8 @@ export function AvatarSettings() {
             <textarea rows={3} value={form.talk} onChange={(e) => setForm({ ...form, talk: e.target.value })}
                       placeholder="/avatar/talk_1.mp4" />
           </label>
+          </>}
+          {!who && <>
           <label className="check">
             <input type="checkbox" checked={form.autoplay}
                    onChange={(e) => setForm({ ...form, autoplay: e.target.checked })} />
@@ -142,25 +186,26 @@ export function AvatarSettings() {
             <span className="muted small">Also needs <code>SIMLI_API_KEY</code> in agent-api's <code>.env</code>.
               Sessions are capped per day (<code>SIMLI_DAILY_SESSIONS</code>) to control cost.</span>
           </fieldset>
-          <p className="muted small">Uploaded clips are added to these lists and saved by themselves: you don't need to
-            type anything. To stop using a clip, delete its line and press Save. You can also list any HTTPS video URL.</p>
+          </>}
+          {faceShown && <p className="muted small">Uploaded clips are added to these lists and saved by themselves: you don't need to
+            type anything. To stop using a clip, delete its line and press Save. You can also list any HTTPS video URL.</p>}
           <FormFooter status={status} error={error} />
         </form>
         <div className="stack">
         <div className="panel">
-          <h2 className="panel__title">Preview</h2>
+          <h2 className="panel__title">Preview{whoName ? ` · ${whoName}` : ''}</h2>
           <AvatarPanel avatar={preview} talking={previewTalking} compact />
           <label className="check" style={{ marginTop: 12 }}>
             <input type="checkbox" checked={previewTalking} onChange={(e) => setPreviewTalking(e.target.checked)} />
             Preview talking state
           </label>
         </div>
-        <ClipUpload onAdded={(r) => setForm((f) => {
+        {faceShown && <ClipUpload agent={who} agentName={whoName} onAdded={(r) => setForm((f) => {
           const key = r.kind === 'idle' ? 'idle' : 'talk';
           const list = lines(f[key]);
-          return { ...f, [key]: (list.includes(r.url) ? list : [...list, r.url]).join('\n'),
+          return { ...f, useOwn: true, [key]: (list.includes(r.url) ? list : [...list, r.url]).join('\n'),
                    posterUrl: r.posterUrl ?? f.posterUrl };
-        })} />
+        })} />}
         </div>
       </div>
     </>

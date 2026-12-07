@@ -422,3 +422,34 @@ test('avatar page: upload a picture as the poster', async ({ page }) => {
   await expect(page.getByLabel('Picture (poster image URL)')).toHaveValue('/api/avatar/clips/poster_1a2b3c4d.jpg');
   expect(state.settings.avatar.posterUrl).toBe('/api/avatar/clips/poster_1a2b3c4d.jpg');
 });
+
+
+test('avatar page: an agent can have its own face, or use the default', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/admin/avatar');
+  const whose = page.getByRole('navigation', { name: 'Whose avatar' });
+  await whose.getByRole('button', { name: 'Kai' }).click();
+  await expect(page).toHaveURL(/for=kpi/);
+  await expect(page.getByRole('radio', { name: 'Kai uses the default avatar' })).toBeChecked();
+  await expect(page.getByLabel('Voice', { exact: true })).toHaveCount(0);                     // shared settings only under the default
+  await page.getByRole('radio', { name: 'Kai has its own picture and videos' }).check();
+  await page.getByLabel('Upload a picture').setInputFiles({ name: 'kai.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') });
+  await expect(page.getByLabel('Picture (poster image URL)')).toHaveValue('/api/avatar/clips/poster_kpi.jpg');
+  await expect(page.getByRole('heading', { name: 'Upload a clip for Kai' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  expect(state.settings.avatar.agents.kpi.posterUrl).toBe('/api/avatar/clips/poster_kpi.jpg');
+  expect(state.settings.avatar.posterUrl).toBe('/avatar/poster.svg');        // the default face is unchanged
+  await expect(whose.getByRole('button', { name: 'Kai ●' })).toBeVisible();
+
+  await page.goto('/?agent=kpi');                                            // Kai's chat shows Kai's own picture
+  await expect(page.locator('.sl-head__pic')).toHaveAttribute('src', '/api/avatar/clips/poster_kpi.jpg');
+  await page.goto('/chat');                                                  // the general chat keeps the default
+  await expect(page.locator('.sl-head__pic')).toHaveAttribute('src', '/avatar/poster.svg');
+
+  await page.goto('/admin/avatar?for=kpi');
+  await page.getByRole('radio', { name: 'Kai uses the default avatar' }).check();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  expect(state.settings.avatar.agents.kpi).toEqual({ posterUrl: '', idleVideos: [], talkVideos: [] });
+});

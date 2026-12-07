@@ -5,6 +5,7 @@ import type { ChatMessage, SavedReply } from '../api/types';
 import { useChat } from '../hooks/useChat';
 import { useSiteConfig } from '../hooks/useSiteConfig';
 import { useSpeech } from '../hooks/useSpeech';
+import { avatarFor } from '../lib/avatar';
 import { load, store } from '../lib/storage';
 import { PLUGINS } from '../plugins';
 import { AgentSwitcher } from './AgentHome';
@@ -37,6 +38,7 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
   const { config, loaded } = useSiteConfig();
   const one = agent ? config.plugins?.find((p) => p.name === agent) : undefined;
   const chat = useChat(loaded, one ? agent : undefined);
+  const face = avatarFor(config.avatar, one ? agent : undefined);   // the agent's own face, or the site's
   const sinkRef = useRef<AudioSink | null>(null);
   const speech = useSpeech(config.avatar.voice, sinkRef);
   const onSink = useCallback((sink: AudioSink | null) => { sinkRef.current = sink; }, []);
@@ -145,7 +147,7 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
   const note = (n: (typeof notes)[number], last: boolean) => (
     <div key={n.id} className="sl-note" data-testid="chat-note">
       <p className="sl-ephemeral__label">Only visible to you</p>
-      <MessageBubble role="assistant" text={n.text} time={n.at} name={name} picture={config.avatar.posterUrl}>
+      <MessageBubble role="assistant" text={n.text} time={n.at} name={name} picture={face.posterUrl}>
         {EXTRAS.map(({ id, Extras }) => <Extras key={id} text={n.text} send={(t) => send(t)} />)}
         {last && quickReplies}
       </MessageBubble>
@@ -183,7 +185,7 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
           {sideOpen ? (
             <>
               <div className="sl-side__stage">
-                <AvatarPanel avatar={config.avatar} talking={talking} onPlayingChange={onPlayingChange} onSink={onSink}
+                <AvatarPanel avatar={face} talking={talking} onPlayingChange={onPlayingChange} onSink={onSink}
                              agent={one ? agent : undefined} />
               </div>
               {!embedded && <AgentSwitcher current={one ? agent : ''} />}
@@ -201,7 +203,7 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
             </>
           ) : (
             <button type="button" className="sl-side__mini" onClick={toggleSide} aria-label={`Show ${name}`}>
-              <img src={config.avatar.posterUrl} alt="" />
+              <img src={face.posterUrl} alt="" />
               <span className={`sl-dot ${chat.streaming ? 'is-busy' : ''}`} aria-hidden="true" />
             </button>
           )}
@@ -211,7 +213,7 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
         <main className="sl-main">
           <header className="sl-head">
             <div className="sl-head__who">
-              <img className="sl-head__pic" src={config.avatar.posterUrl} alt="" />
+              <img className="sl-head__pic" src={face.posterUrl} alt="" />
               <h1 className="sl-head__name">{name}</h1>
               <span className="smsg__app">APP</span>
             </div>
@@ -237,7 +239,7 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
             {chat.messages.map((m, i) => (
               <Fragment key={m.id}>
               <MessageBubble role={m.role} text={m.text} time={m.created_at} grouped={grouped(m, i)}
-                             name={m.role === 'assistant' ? name : 'You'} picture={config.avatar.posterUrl}
+                             name={m.role === 'assistant' ? name : 'You'} picture={face.posterUrl}
                              saved={saved.some((s) => s.text === m.text)}
                              onSave={() => void saveReply(m.text)} onCopy={() => void copy(m.text)}
                              onRemove={i === 0 && m.role === 'assistant' || chat.streaming ? undefined : () => void chat.remove(m.id)}>
@@ -249,7 +251,7 @@ export function ChatExperience({ savedPlacement = 'aside', agent }: Props) {
             </Fragment>))}
             {!lastAgent && quickReplies}
             {chat.streaming && chat.draft && (
-              <MessageBubble role="assistant" text={chat.draft} name={name} picture={config.avatar.posterUrl}
+              <MessageBubble role="assistant" text={chat.draft} name={name} picture={face.posterUrl}
                              grouped={last?.role === 'assistant'} pending />
             )}
             {chat.approval && <ApprovalCard approval={chat.approval} onAnswer={(a) => void chat.answerApproval(a)} />}
