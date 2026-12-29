@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
-import type { SwarmBoard, SwarmGoal, SwarmGoalIn, SwarmModelStats, SwarmRun, SwarmStatus, SwarmStep, SwarmStepIn } from '../api/types';
+import type { SwarmBoard, SwarmCode, SwarmGoal, SwarmGoalIn, SwarmModelStats, SwarmRun, SwarmStatus, SwarmStep, SwarmStepIn } from '../api/types';
 import { useSiteConfig } from '../hooks/useSiteConfig';
 import { avatarFor } from '../lib/avatar';
 
@@ -143,7 +143,7 @@ function Board() {
       <RunLog board={board} />
 
       {open?.kind === 'goal' && (
-        <GoalDialog goal={open.id ? g : undefined} templates={board.templates.map((t) => t.title)}
+        <GoalDialog goal={open.id ? g : undefined} templates={board.templates.map((t) => t.title)} github={board.github}
                     onClose={() => setOpen(null)} onSave={async (body) => {
                       if (await act(() => (open.id ? api.swarmEditGoal(open.id, body) : api.swarmAddGoal(body)))) setOpen(null);
                     }} />
@@ -181,6 +181,9 @@ function Lane({ goal, board, act, onGoal, onStep }: {
             {goal.resources.length ? ` · ${goal.resources.length} link${goal.resources.length > 1 ? 's' : ''}` : ''}
             {goal.spent?.cost != null && <span className="sw-goal__spent" title="All runs of this goal so far">{money(goal.spent.cost, goal.spent.estimated)} spent</span>}
           </span>
+          {goal.code && goal.steps.some(isShip) && (
+            <span className="sw-goal__repo" title={`Branch ${goal.code.branch}`}>⎇ {repoName(goal.code, board.github)}</span>
+          )}
           {goal.auto && !running && goal.steps.some((x) => x.status === 'review' || x.status === 'approval') && (
             <span className="sw-goal__paused">✋ Paused: waiting for you</span>
           )}
@@ -208,6 +211,9 @@ function Lane({ goal, board, act, onGoal, onStep }: {
               {s.status === 'approval' && <span className="sw-card__now">The agent asks for your OK</span>}
               {s.verdict && <span className="sw-card__now">Judge: {s.verdict.score}/5</span>}
               {!BUSY.includes(s.status) && s.facts?.branch && <span className="sw-card__now" title={`Branch ${s.facts.branch}`}>⎇ {s.facts.branch}</span>}
+              {!s.facts?.branch && goal.code && /commit/i.test(s.title) && (
+                <span className="sw-card__now" title={`Will create branch ${goal.code.branch} in ${repoName(goal.code, board.github)}`}>Will create ⎇ {goal.code.branch}</span>
+              )}
               {!BUSY.includes(s.status) && s.facts?.url && <span className="sw-card__now" title={s.facts.url}>🔗 {s.facts.url.replace(/^https?:\/\//, '')}</span>}
               {s.activity && <span className="sw-card__cost" title="Cost of the latest run (≈ = estimate)">{money(s.activity.cost, s.activity.costEstimated, s.activity.free)}</span>}
               <span className="sw-card__foot">
@@ -265,14 +271,18 @@ function Dialog({ title, onClose, children, wide }: { title: ReactNode; onClose:
   );
 }
 
-function GoalDialog({ goal, templates, onClose, onSave }: {
-  goal?: SwarmGoal; templates: string[]; onClose: () => void; onSave: (g: SwarmGoalIn) => Promise<void>;
+function GoalDialog({ goal, templates, github, onClose, onSave }: {
+  goal?: SwarmGoal; templates: string[]; github?: SwarmBoard['github']; onClose: () => void; onSave: (g: SwarmGoalIn) => Promise<void>;
 }) {
   const [title, setTitle] = useState(goal?.title ?? '');
   const [description, setDescription] = useState(goal?.description ?? '');
   const [prompt, setPrompt] = useState(goal?.prompt ?? '');
   const [resources, setResources] = useState((goal?.resources ?? []).join('\n'));
   const [steps, setSteps] = useState<string[]>(NEW_GOAL_STEPS);
+  const [code, setCode] = useState<SwarmCode>(goal?.code ?? defaultCode(goal?.title ?? ''));
+  const [codeEdited, setCodeEdited] = useState(!!goal?.code);
+  const editCode = (patch: Partial<SwarmCode>) => { setCodeEdited(true); setCode({ ...code, ...patch }); };
+  const protectedRepo = (github?.protected ?? ['agent-ui', 'agent-api', 'inagentic-server']).includes(code.repo.toLowerCase());
   const [help, setHelp] = useState<{ state: 'idle' | 'busy' | 'error'; text?: string; model?: string }>({ state: 'idle' });
   const links = () => resources.split('\n').map((r) => r.trim()).filter(Boolean);
 
@@ -287,9 +297,9 @@ function GoalDialog({ goal, templates, onClose, onSave }: {
     <Dialog title={goal ? 'Main goal' : 'New goal'} onClose={onClose} wide>
       <form className="sw-form" onSubmit={(e) => {
         e.preventDefault();
-        void onSave({ title, description, prompt, resources: links(), ...(goal ? {} : { steps }) });
+        void onSave({ title, description, prompt, resources: links(), code, ...(goal ? {} : { steps }) });
       }}>
-        <label>Label<input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={120} placeholder="e.g. HL7 v2 Practise quiz" /></label>
+        <label>Label<input value={title} onChange={(e) => { setTitle(e.target.value); if (!codeEdited) setCode(defaultCode(e.target.value)); }} required maxLength={120} placeholder="e.g. HL7 v2 Practise quiz" /></label>
         <label>Description<textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Who it's for and why, in a sentence or two" /></label>
         <label>Prompt
           <textarea rows={7} aria-label="Prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -315,6 +325,28 @@ function GoalDialog({ goal, templates, onClose, onSave }: {
         <label>Linked resources — one link or file path per line
           <textarea rows={3} value={resources} onChange={(e) => setResources(e.target.value)} placeholder="https://…" />
         </label>
+        <fieldset className="sw-code">
+          <legend>Where the code goes</legend>
+          <p className="sw-note">Builds go to a repository of their own, never to this app's code. The agent works on the branch and opens a pull request into main for you to review.</p>
+          <div className="sw-form__row">
+            <label>GitHub account or organisation
+              <input value={code.owner} onChange={(e) => editCode({ owner: e.target.value.trim() })}
+                     placeholder={github?.owner || "the agent's own account"} pattern="[A-Za-z0-9_.\-]*" />
+            </label>
+            <label>Repository
+              <input value={code.repo} onChange={(e) => editCode({ repo: e.target.value.trim() })} required pattern="[A-Za-z0-9_.\-]+" />
+            </label>
+          </div>
+          <label>Branch it creates
+            <input value={code.branch} onChange={(e) => editCode({ branch: e.target.value.trim() })} required pattern="[A-Za-z0-9_.\/\-]+" />
+          </label>
+          {protectedRepo && <p className="sw-error" role="alert">{code.repo} is this app's own code: pick a new repository for the build.</p>}
+          {['main', 'master'].includes(code.branch) && <p className="sw-error" role="alert">Use a branch for review, not {code.branch}.</p>}
+          <label className="sw-check"><input type="checkbox" checked={code.create} onChange={(e) => editCode({ create: e.target.checked })} />
+            Create it as a private repository if it doesn't exist</label>
+          <p className="sw-plan">The agent will use <b>{repoName(code, github)}</b>{code.create ? ' (creating it if needed)' : ''} and create the branch <code>{code.branch}</code>.</p>
+          <GiveAccess code={code} github={github} open={!code.create} />
+        </fieldset>
         {!goal && (
           <fieldset className="sw-pick">
             <legend>Steps to start with (add more on the board)</legend>
@@ -389,8 +421,20 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
           <button type="button" className="sw-btn" onClick={() => act(() => api.swarmPost(`${base}/approve`, { approve: false }))}>Decline</button>
         </div>
       )}
+      {step && goal.code && /commit/i.test(step.title) && !['review', 'approval', 'done'].includes(step.status) && (
+        <section className="sw-approving sw-approving--plan" aria-label="What it will do">
+          <h3>What it will do</h3>
+          <dl>
+            <div><dt>Repository</dt><dd>{repoName(goal.code, board.github)}{goal.code.create ? ' — created as a private repository if it doesn\'t exist' : ' — must already exist, with the agent allowed to push'}</dd></div>
+            <div><dt>Branch it creates</dt><dd><code>{goal.code.branch}</code> (from main)</dd></div>
+            <div><dt>Then</dt><dd>Pushes the branch and opens a pull request into main. It doesn't merge.</dd></div>
+          </dl>
+          <p className="sw-note">Change these under the Main goal → Where the code goes.</p>
+          <GiveAccess code={goal.code} github={board.github} open={!goal.code.create} />
+        </section>
+      )}
       {step && (step.status === 'review' || step.status === 'approval') && step.kind === 'agent' && (isShip(step) || hasFacts(step)) && (
-        <Approving step={step} onAsk={() => act(() => api.swarmPost(`${base}/run`, { feedback: ASK_FACTS }))} />
+        <Approving step={step} plan={goal.code} github={board.github} onAsk={() => act(() => api.swarmPost(`${base}/run`, { feedback: ASK_FACTS }))} />
       )}
       {step?.status === 'review' && (
         <div className="sw-ask">
@@ -803,8 +847,14 @@ export const ASK_FACTS = 'Don\'t change or redo anything. Just say exactly what 
   + 'and for a deploy also ENVIRONMENT, URL and ROLLBACK.';
 
 /** Before you accept or approve a Commit/Deploy step: exactly what it did, and a warning if it didn't say. */
-function Approving({ step, onAsk }: { step: SwarmStep; onAsk: () => void }) {
+function Approving({ step, onAsk, plan, github }: { step: SwarmStep; onAsk: () => void; plan?: SwarmCode; github?: SwarmBoard['github'] }) {
   const f = step.facts ?? {};
+  const offPlan: string[] = [];
+  if (plan && /commit/i.test(step.title)) {
+    if (f.branch && f.branch !== plan.branch) offPlan.push(`branch ${f.branch} instead of ${plan.branch}`);
+    if (f.repo && !f.repo.toLowerCase().endsWith(`/${plan.repo.toLowerCase()}`) && f.repo.toLowerCase() !== plan.repo.toLowerCase())
+      offPlan.push(`repository ${f.repo} instead of ${repoName(plan, github)}`);
+  }
   const deploy = /deploy|release/i.test(step.title);
   const missing = deploy ? (['url', 'environment'] as const).filter((k) => !f[k])
     : (['branch', 'pr'] as const).filter((k) => !f[k]);
@@ -823,6 +873,9 @@ function Approving({ step, onAsk }: { step: SwarmStep; onAsk: () => void }) {
     <section className="sw-approving" aria-label="What you're approving">
       <h3>What you're approving</h3>
       {rows.length > 0 && <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
+      {offPlan.length > 0 && (
+        <div className="sw-approving__warn" role="alert"><p>⚠ It didn't do what was planned: it used {offPlan.join(' and ')}. Check before you accept.</p></div>
+      )}
       {missing.length > 0 && (
         <div className="sw-approving__warn" role="alert">
           <p>⚠ The agent didn't say {missing.map((k) => names[k]).join(' or ')}. Don't accept until you know what it did.</p>
@@ -831,5 +884,44 @@ function Approving({ step, onAsk }: { step: SwarmStep; onAsk: () => void }) {
       )}
       {!deploy && f.pr && <p className="sw-note">Accepting doesn't merge anything: review and merge the pull request on GitHub.</p>}
     </section>
+  );
+}
+
+/** Same as agent-api's swarm.slug: “HL7 v2 Practise quiz” → HL7-v2-Practise-quiz. */
+export function slug(title: string, lower = false): string {
+  const out = title.replace(/[^A-Za-z0-9._]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 80) || 'swarm-build';
+  return lower ? out.toLowerCase() : out;
+}
+export const defaultCode = (title: string): SwarmCode => ({ owner: '', repo: slug(title), branch: `swarm/${slug(title, true)}`, create: true });
+function repoName(code: SwarmCode, github?: SwarmBoard['github']): string {
+  const owner = code.owner || github?.owner;
+  return owner ? `${owner}/${code.repo}` : `${code.repo} (on the agent's GitHub account)`;
+}
+
+/** How to let the agent push to a repository you made yourself (or let it create one). */
+function GiveAccess({ code, github, open }: { code: SwarmCode; github?: SwarmBoard['github']; open: boolean }) {
+  const owner = code.owner || github?.owner;
+  const full = owner ? `${owner}/${code.repo}` : `<your account>/${code.repo}`;
+  const agent = github?.agent;
+  const who = agent ? <b>{agent}</b> : <>the agent's GitHub account (on the Mac mini run <code>gh auth status</code> to see it)</>;
+  return (
+    <details className="sw-access" open={open}>
+      <summary>{code.create ? 'How the agent gets access to GitHub' : 'Give the agent access to your repository'}</summary>
+      {code.create ? (
+        <ol>
+          <li>The agent pushes as {who}. To create repositories, its token needs: a classic token with the <code>repo</code> scope, or a fine-grained token with <b>Administration: Read and write</b>, <b>Contents: Read and write</b> and <b>Pull requests: Read and write</b>{owner ? <> on <b>{owner}</b></> : null}.</li>
+          <li>If {owner ? <b>{owner}</b> : 'the owner'} is an organisation, the agent's account must be allowed to create repositories there (organisation → Settings → Member privileges).</li>
+          <li>Rather make the repository yourself? Untick “Create it…” and follow the steps shown.</li>
+        </ol>
+      ) : (
+        <ol>
+          <li>Create <b>{full}</b> on GitHub (github.com/new) with a README, so it has a <code>main</code> branch. You don't need to create the branch <code>{code.branch}</code>: the agent creates it (if it exists already, the agent adds its commits to it).</li>
+          <li>In the repository: <b>Settings → Collaborators and teams → Add people</b>, add {who} with the <b>Write</b> role. In an organisation, add it to a team with Write access instead.</li>
+          <li>Accept the invitation as that account (its email, or github.com/notifications while signed in as it).</li>
+          <li>If the agent uses a fine-grained token: github.com/settings/personal-access-tokens → the token → <b>Repository access</b> → add {code.repo}, with <b>Contents</b> and <b>Pull requests: Read and write</b>.</li>
+          <li>Check from the Mac mini: <code>gh repo view {full}</code> should show the repository.</li>
+        </ol>
+      )}
+    </details>
   );
 }

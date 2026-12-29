@@ -313,3 +313,48 @@ test('the newest page is easy to preview: on the goal, on the step tile, and fro
   await page.keyboard.press('Escape');
   await expect(dlg.getByRole('link', { name: '🔗 Open the deployed site ↗' })).toBeVisible();
 });
+
+test('each goal has its own repository: the Commit step says which repo and branch it will create', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await expect(hl7).toContainText('⎇ DashCoder/HL7-v2-Practise-quiz');
+  await expect(hl7.getByRole('button', { name: 'Commit: To do' })).toContainText('Will create ⎇ swarm/hl7-v2-practise-quiz');
+  await hl7.getByRole('button', { name: 'Commit: To do' }).click();
+  const plan = page.getByRole('region', { name: 'What it will do' });
+  await expect(plan).toContainText('RepositoryDashCoder/HL7-v2-Practise-quiz — created as a private repository');
+  await expect(plan).toContainText('Branch it createsswarm/hl7-v2-practise-quiz');
+  await expect(plan).toContainText("It doesn't merge");
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+
+  // a commit that used another branch is flagged
+  const commit = state.swarm.goals[0].steps.find((s: any) => s.title === 'Commit');
+  Object.assign(commit, { status: 'review', runs: 1, output: 'ok', log: [{ t: 1, text: 'x' }],
+    facts: { repo: 'DashCoder/agent-ui', branch: 'quiz', pr: 'https://github.com/DashCoder/agent-ui/pull/9' } });
+  await page.reload();
+  await page.getByRole('button', { name: 'Commit: Check it' }).click();
+  await expect(page.getByRole('region', { name: "What you're approving" })).toContainText(
+    "It didn't do what was planned: it used branch quiz instead of swarm/hl7-v2-practise-quiz and repository DashCoder/agent-ui");
+});
+
+test('new goal: the repository follows the title; making it yourself shows how to give the agent access', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  await page.getByRole('button', { name: '+ New goal' }).click();
+  const dlg = page.getByRole('dialog', { name: 'New goal' });
+  await dlg.getByLabel('Label').fill('Landing page for FileDone');
+  await expect(dlg.getByLabel('Repository', { exact: true })).toHaveValue('Landing-page-for-FileDone');
+  await expect(dlg.getByLabel('Branch it creates')).toHaveValue('swarm/landing-page-for-filedone');
+  await expect(dlg.getByText('The agent will use DashCoder/Landing-page-for-FileDone (creating it if needed) and create the branch swarm/landing-page-for-filedone.')).toBeVisible();
+  await dlg.getByLabel('Repository', { exact: true }).fill('agent-ui');
+  await expect(dlg.getByRole('alert')).toContainText("agent-ui is this app's own code");
+  await dlg.getByLabel('Repository', { exact: true }).fill('filedone-landing');
+  await dlg.getByLabel("Create it as a private repository if it doesn't exist").uncheck();
+  const access = dlg.getByText('Give the agent access to your repository');
+  await expect(access).toBeVisible();
+  await expect(dlg).toContainText('Settings → Collaborators and teams → Add people');
+  await expect(dlg).toContainText('add inagenticai with the Write role');
+  await expect(dlg).toContainText('gh repo view DashCoder/filedone-landing');
+  await dlg.getByRole('button', { name: 'Add goal' }).click();
+  await expect.poll(() => state.swarm.lastGoal?.code).toEqual({ owner: '', repo: 'filedone-landing', branch: 'swarm/landing-page-for-filedone', create: false });
+});

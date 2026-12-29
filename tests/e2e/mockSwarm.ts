@@ -16,9 +16,11 @@ function step(title: string, extra: any = {}) {
   return { id: sid(), title: t.title, prompt: t.prompt, agent: '', kind: t.kind, review: !!(t as any).review, status: 'idle', output: '',
            progress: [], error: null, approval: null, verdict: null, feedback: '', runs: 0, startedAt: null, finishedAt: null, ...extra };
 }
+const slug = (t: string, lower = false) => { const s = t.replace(/[^A-Za-z0-9._]+/g, '-').replace(/^[-.]+|[-.]+$/g, ''); return lower ? s.toLowerCase() : s; };
 function goal(title: string, steps: string[], order: number, extra: any = {}) {
   return { id: sid(), title, description: '', prompt: '', resources: [], archived: false, order, seed: true, auto: false, until: null, iteration: 1,
-           createdAt: 0, steps: steps.map((s) => step(s)), ...extra };
+           createdAt: 0, steps: steps.map((s) => step(s)),
+           code: { owner: '', repo: slug(title), branch: `swarm/${slug(title, true)}`, create: true }, ...extra };
 }
 
 export function newSwarm() {
@@ -26,6 +28,7 @@ export function newSwarm() {
     ticks: new Map<string, number>(),
     lastRun: null as any,
     lastIterate: null as any,
+    lastGoal: null as any,
     runs: [] as any[],
     goals: [
       goal('HL7 v2 Practise quiz', ['Research', 'Build UI', 'Preview and LLM as a judge', 'Commit', 'Deploy'], 0,
@@ -73,6 +76,7 @@ function view(s: Swarm) {
   const steps = goals.filter((g) => !g.archived).flatMap((g) => g.steps);
   const count = (...st: string[]) => steps.filter((x: any) => st.includes(x.status)).length;
   return { goals: goals.filter((g) => !g.archived), archived: goals.filter((g) => g.archived), templates: TEMPLATES, maxParallel: 8,
+           github: { owner: 'DashCoder', agent: 'inagenticai', protected: ['agent-api', 'agent-ui', 'inagentic-server'] },
            agents: [{ id: '', name: 'Builder', hint: '' }, { id: 'kpi', name: 'Kai', hint: 'Tracks KPIs' }],
            counts: { running: count('running'), queued: count('queued'), waiting: count('review', 'approval'), done: count('done'), failed: count('failed') } };
 }
@@ -114,7 +118,9 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
     return [200, { ...view(s), started }];
   }
   if (rest === '/goals' && method === 'POST') {
-    s.goals.push(goal(body.title, body.steps ?? [], order(), { description: body.description, prompt: body.prompt, resources: body.resources, seed: false }));
+    s.goals.push(goal(body.title, body.steps ?? [], order(), { description: body.description, prompt: body.prompt, resources: body.resources, seed: false,
+      ...(body.code ? { code: body.code } : {}) }));
+    s.lastGoal = body;
     return ok();
   }
   if (!g) return [404, { detail: 'No such goal' }];

@@ -227,11 +227,14 @@ export interface SwarmGoal {
   id: string; title: string; description: string; prompt: string; resources: string[]; archived: boolean;
   order: number; seed: boolean; auto: boolean; until?: string | null; iteration?: number; createdAt: number; steps: SwarmStep[];
   spent?: { cost: number | null; estimated: boolean };
+  /** Where the goal's code goes: its own repository and a branch for review (never this board's own repos). */
+  code?: SwarmCode;
 }
 export interface SwarmTemplate { title: string; prompt: string; kind: 'agent' | 'judge' }
 export interface SwarmBoard {
   goals: SwarmGoal[]; archived: SwarmGoal[]; agents: { id: string; name: string; hint: string }[];
   templates: SwarmTemplate[]; maxParallel: number;
+  github?: { owner: string; agent: string; protected: string[] };
   counts: { running: number; queued: number; waiting: number; done: number; failed: number; cost?: number };
   started?: number;
 }
@@ -243,5 +246,6 @@ export interface SwarmRun {
 }
 export interface SwarmModelStats { model: string; kind: 'agent' | 'judge'; runs: number; finished: number; failed: number;
   avg_seconds: number; avg_score: number | null; avg_chars: number; total_cost?: number | null; cost_estimated?: number }
-export interface SwarmGoalIn { title: string; description: string; prompt: string; resources: string[]; steps?: string[] }
+export interface SwarmCode { owner: string; repo: string; branch: string; create: boolean }
+export interface SwarmGoalIn { title: string; description: string; prompt: string; resources: string[]; steps?: string[]; code?: SwarmCode }
 export interface SwarmStepIn { title: string; prompt: string; agent: string; kind: 'agent' | 'judge'; review: boolean }
