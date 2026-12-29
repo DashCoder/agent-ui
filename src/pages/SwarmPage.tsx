@@ -196,7 +196,8 @@ function Lane({ goal, board, act, onGoal, onStep }: {
           {site && <a className="sw-btn" href={site} target="_blank" rel="noopener noreferrer" title={site}>🔗 Live site</a>}
           <button type="button" className="sw-btn sw-btn--quiet" onClick={() => act(() => api.swarmPost(`/goals/${goal.id}/archive`))}>Archive</button>
         </div>
-        {show && page && <FullPreview html={page.html} title={`${goal.title} — ${page.from.title}`} onClose={() => setShow(false)} />}
+        {show && page && <FullPreview html={page.html} title={`${goal.title} — ${page.from.title}`} onClose={() => setShow(false)}
+                                      fix={{ goal, from: page.from, act }} />}
       </div>
       <ol className="sw-steps" aria-label={`Steps of ${goal.title}`}>
         {goal.steps.map((s, i) => (
@@ -245,7 +246,8 @@ function Lane({ goal, board, act, onGoal, onStep }: {
           )}
         </li>
       </ol>
-      {peek && <FullPreview html={htmlPreview(peek.output)!} title={`${goal.title} — ${peek.title}`} onClose={() => setPeek(null)} />}
+      {peek && <FullPreview html={htmlPreview(peek.output)!} title={`${goal.title} — ${peek.title}`} onClose={() => setPeek(null)}
+                            fix={{ goal, from: peek, act }} />}
     </section>
   );
 }
@@ -399,6 +401,7 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
   const [feedback, setFeedback] = useState('');
   const [preview, setPreview] = useState(false);
   const [full, setFull] = useState(false);
+  const [fixOpen, setFixOpen] = useState(false);
   const base = step ? `/goals/${goal.id}/steps/${step.id}` : '';
   const busy = !!step && BUSY.includes(step.status);
   const changed = !step || (['title', 'prompt', 'agent', 'kind', 'review'] as const).some((k) => form[k] !== step[k]);
@@ -451,12 +454,14 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
       {(page || site) && (
         <div className="sw-preview-bar">
           {html && <button type="button" className="sw-btn" aria-pressed={preview} onClick={() => setPreview((v) => !v)}>{preview ? 'Show the text' : '👁 Preview the page'}</button>}
-          {page && <button type="button" className="sw-btn" onClick={() => setFull(true)}>
+          {page && <button type="button" className="sw-btn" onClick={() => { setFixOpen(false); setFull(true); }}>
             {html ? '⛶ Full screen' : `👁 Preview the page from “${page.from.title}”`}</button>}
+          {page && !busy && <button type="button" className="sw-btn" onClick={() => { setFixOpen(true); setFull(true); }}>✎ Report an issue to fix</button>}
           {site && <a className="sw-btn" href={site} target="_blank" rel="noopener noreferrer">🔗 Open the deployed site ↗</a>}
         </div>
       )}
-      {full && page && <FullPreview html={page.html} title={page.from.title} onClose={() => setFull(false)} />}
+      {full && page && <FullPreview html={page.html} title={page.from.title} onClose={() => setFull(false)}
+                                    fix={{ goal, from: page.from, current: step, act, startOpen: fixOpen }} />}
       {step && (step.output || step.progress.length > 0 || step.error || busy) && (
         <section className="sw-result" aria-label="Result">
           {step.error && <p className="sw-error">{step.error}</p>}
@@ -804,12 +809,17 @@ function LogButton({ step, onStop }: { step: SwarmStep; onStop: () => void }) {
 const SIZES = { Desktop: '100%', Tablet: '820px', Phone: '390px' } as const;
 
 /** The built page over the whole window, still sandboxed (its scripts can't reach this site or your sign-in). */
-function FullPreview({ html, title, onClose }: { html: string; title: string; onClose: () => void }) {
+interface FixCtx { goal: SwarmGoal; from: SwarmStep; current?: SwarmStep; startOpen?: boolean;
+  act: (fn: () => Promise<SwarmBoard>) => Promise<boolean> }
+
+function FullPreview({ html, title, onClose, fix }: { html: string; title: string; onClose: () => void; fix?: FixCtx }) {
   const [size, setSize] = useState<keyof typeof SIZES>('Desktop');
+  const [panel, setPanel] = useState(!!fix?.startOpen);
   const [key, setKey] = useState(0);
   const close = useRef<HTMLButtonElement>(null);
+  const startOpen = !!fix?.startOpen;
   useEffect(() => {
-    close.current?.focus();
+    if (!startOpen) close.current?.focus();          // with the issue box open, its text box gets the focus
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopImmediatePropagation();          // close only the full screen, not the step under it
@@ -818,7 +828,7 @@ function FullPreview({ html, title, onClose }: { html: string; title: string; on
     window.addEventListener('keydown', esc, true);
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', esc, true); document.body.style.overflow = ''; };
-  }, [onClose]);
+  }, [onClose, startOpen]);
   return (
     <div className="sw-full" role="dialog" aria-modal="true" aria-label={`Full-screen preview of ${title}`}>
       <div className="sw-full__bar">
@@ -829,11 +839,15 @@ function FullPreview({ html, title, onClose }: { html: string; title: string; on
           ))}
         </div>
         <button type="button" className="sw-btn" onClick={() => setKey((n) => n + 1)}>↻ Reload</button>
+        {fix && <button type="button" className="sw-btn" aria-pressed={panel} onClick={() => setPanel((v) => !v)}>✎ Report an issue</button>}
         <button type="button" ref={close} className="sw-btn sw-btn--primary" onClick={onClose}>Close (Esc)</button>
       </div>
-      <div className="sw-full__stage">
-        <iframe key={key} title={`Full-screen preview of ${title}`} sandbox="allow-scripts allow-forms allow-modals"
-                srcDoc={html} style={{ width: SIZES[size] }} />
+      <div className={`sw-full__main ${panel && fix ? 'has-panel' : ''}`}>
+        <div className="sw-full__stage">
+          <iframe key={key} title={`Full-screen preview of ${title}`} sandbox="allow-scripts allow-forms allow-modals"
+                  srcDoc={html} style={{ width: SIZES[size] }} />
+        </div>
+        {panel && fix && <FixPanel fix={fix} onDone={onClose} />}
       </div>
     </div>
   );
@@ -923,5 +937,57 @@ function GiveAccess({ code, github, open }: { code: SwarmCode; github?: SwarmBoa
         </ol>
       )}
     </details>
+  );
+}
+
+/** Next to a preview: describe what's wrong, pick who fixes it, and whether the steps after it run again. */
+function FixPanel({ fix, onDone }: { fix: FixCtx; onDone: () => void }) {
+  const { goal } = fix;
+  const makers = goal.steps.filter((s) => s.kind === 'agent');
+  const [who, setWho] = useState(fix.from.id);
+  const target = goal.steps.find((s) => s.id === who) ?? fix.from;
+  const t = goal.steps.indexOf(target);
+  // "up to": the stage you were on, or else the furthest step after the fix that has already run
+  const ran = goal.steps.slice(t + 1).filter((s) => s.status !== 'idle');
+  const upTo = fix.current && goal.steps.indexOf(fix.current) > t ? fix.current : ran[ran.length - 1];
+  const [then, setThen] = useState<'stop' | 'upto'>('stop');
+  const [text, setText] = useState('');
+  const [sent, setSent] = useState(false);
+  const busy = goal.steps.some((s) => BUSY.includes(s.status));
+  const between = upTo ? goal.steps.slice(t + 1, goal.steps.indexOf(upTo) + 1).map((s) => s.title) : [];
+  const send = async () => {
+    setSent(true);
+    const ok = await fix.act(() => api.swarmPost(`/goals/${goal.id}/steps/${target.id}/fix`,
+      { feedback: text.trim(), ...(then === 'upto' && upTo ? { until: upTo.id } : {}) }));
+    setSent(false);
+    if (ok) onDone();
+  };
+  return (
+    <aside className="sw-fixpanel" aria-label="Report an issue">
+      <h3>What needs fixing?</h3>
+      <label>Describe the problem you see
+        <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} autoFocus
+                  placeholder={'e.g. The answer buttons drop the first letter: “ertical bar (|)” instead of “Vertical bar (|)”, “omma (,)” instead of “Comma (,)”.'} />
+      </label>
+      <label>Who fixes it
+        <select value={who} onChange={(e) => setWho(e.target.value)}>
+          {makers.map((s) => <option key={s.id} value={s.id}>{s.title}{s.id === fix.from.id ? ' (made this page)' : ''}</option>)}
+        </select>
+      </label>
+      <fieldset>
+        <legend>Then</legend>
+        <label className="sw-check"><input type="radio" name="then" checked={then === 'stop'} onChange={() => setThen('stop')} />
+          Stop, so I can preview it again</label>
+        {upTo && (
+          <label className="sw-check"><input type="radio" name="then" checked={then === 'upto'} onChange={() => setThen('upto')} />
+            Run the steps after it again, up to “{upTo.title}” ({between.join(' → ')})</label>
+        )}
+      </fieldset>
+      {busy && <p className="sw-note">Some steps are still running: wait for them, or stop them first.</p>}
+      <button type="button" className="sw-btn sw-btn--primary" disabled={text.trim().length < 3 || busy || sent} onClick={send}>
+        ▶ Fix it{then === 'upto' && upTo ? ` and run up to “${upTo.title}”` : ''}
+      </button>
+      <p className="sw-note">“{target.title}” runs again with your description (and its earlier work). This counts as a new iteration in the run log.</p>
+    </aside>
   );
 }

@@ -29,6 +29,7 @@ export function newSwarm() {
     lastRun: null as any,
     lastIterate: null as any,
     lastGoal: null as any,
+    lastFix: null as any,
     runs: [] as any[],
     goals: [
       goal('HL7 v2 Practise quiz', ['Research', 'Build UI', 'Preview and LLM as a judge', 'Commit', 'Deploy'], 0,
@@ -150,6 +151,12 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
     // the mock runs the rest of the iteration straight after the fix
     const chain = g.steps.slice(g.steps.indexOf(target) + 1, j + 1);
     chain.forEach((x: any, k: number) => { x.status = 'queued'; s.ticks.set(x.id, 2 + k); x.runs += 1; });
+    return ok();
+  }
+  if (action === 'fix') {
+    s.lastFix = { step: st.title, ...body };
+    g.iteration += 1; g.auto = true; g.until = body.until ?? st.id;
+    st.feedback = body.feedback; run(st);
     return ok();
   }
   if (action === 'move') {

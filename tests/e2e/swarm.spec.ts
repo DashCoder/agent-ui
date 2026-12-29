@@ -358,3 +358,45 @@ test('new goal: the repository follows the title; making it yourself shows how t
   await dlg.getByRole('button', { name: 'Add goal' }).click();
   await expect.poll(() => state.swarm.lastGoal?.code).toEqual({ owner: '', repo: 'filedone-landing', branch: 'swarm/landing-page-for-filedone', create: false });
 });
+
+test('from any preview you can describe an issue, pick who fixes it, and stop or run again up to the current stage', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  const g = state.swarm.goals[0];
+  const ui = g.steps.find((s: any) => s.title === 'Build UI');
+  Object.assign(ui, { status: 'done', runs: 1, output: '```html\n<button>ertical bar (|)</button>\n```' });
+  const judge = g.steps.find((s: any) => s.kind === 'judge');
+  Object.assign(judge, { status: 'done', runs: 1, output: 'Score 4/5', verdict: { score: 4, pass: true, summary: 'ok', judge: 'x', checks: [] } });
+  const commit = g.steps.find((s: any) => s.title === 'Commit');
+  Object.assign(commit, { status: 'review', runs: 1, output: 'ok', facts: { branch: 'swarm/hl7-v2-practise-quiz', pr: 'https://github.com/a/b/pull/1' } });
+  await page.goto('/swarm');
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await hl7.getByRole('button', { name: 'Commit: Check it' }).click();
+  const dlg = page.getByRole('dialog', { name: /Commit/ });
+  await dlg.getByRole('button', { name: '✎ Report an issue to fix' }).click();
+  const full = page.getByRole('dialog', { name: 'Full-screen preview of Build UI' });
+  await expect(full.frameLocator('iframe').getByRole('button', { name: 'ertical bar (|)' })).toBeVisible();
+  const box = full.getByRole('complementary', { name: 'Report an issue' });
+  await expect(box.getByLabel('Who fixes it')).toHaveValue(ui.id);
+  await expect(box).toContainText('Run the steps after it again, up to “Commit” (Preview and LLM as a judge → Commit)');
+  await expect(box.getByRole('button', { name: '▶ Fix it' })).toBeDisabled();
+  await box.getByLabel('Describe the problem you see').fill('Answer buttons drop the first letter: “ertical bar (|)” should be “Vertical bar (|)”');
+  await box.getByLabel(/Run the steps after it again/).check();
+  await box.getByRole('button', { name: '▶ Fix it and run up to “Commit”' }).click();
+  await expect(full).toBeHidden();
+  await expect.poll(() => state.swarm.lastFix).toEqual({ step: 'Build UI', until: commit.id,
+    feedback: 'Answer buttons drop the first letter: “ertical bar (|)” should be “Vertical bar (|)”' });
+  await expect(dlg).toBeVisible();
+
+  // from the goal's Preview: stop afterwards so I can check again
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  state.swarm.ticks.clear();
+  Object.assign(ui, { status: 'done', output: '```html\n<button>omma (,)</button>\n```' });
+  g.auto = false;
+  await page.reload();
+  await hl7.getByRole('button', { name: '👁 Preview' }).click();
+  const full2 = page.getByRole('dialog', { name: /Full-screen preview of HL7 v2 Practise quiz/ });
+  await full2.getByRole('button', { name: '✎ Report an issue' }).click();
+  await full2.getByLabel('Describe the problem you see').fill('Comma shows as “omma (,)”');
+  await full2.getByRole('button', { name: '▶ Fix it' }).click();
+  await expect.poll(() => state.swarm.lastFix).toEqual({ step: 'Build UI', feedback: 'Comma shows as “omma (,)”' });
+});
