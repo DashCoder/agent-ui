@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
-import type { SwarmBoard, SwarmGoal, SwarmGoalIn, SwarmStatus, SwarmStep, SwarmStepIn } from '../api/types';
+import type { SwarmBoard, SwarmGoal, SwarmGoalIn, SwarmModelStats, SwarmRun, SwarmStatus, SwarmStep, SwarmStepIn } from '../api/types';
 import { useSiteConfig } from '../hooks/useSiteConfig';
 import { avatarFor } from '../lib/avatar';
 
@@ -13,7 +13,7 @@ const LABEL: Record<SwarmStatus, string> = {
   done: 'Done', failed: 'Failed', stopped: 'Stopped',
 };
 const BUSY: SwarmStatus[] = ['queued', 'running'];
-const NEW_GOAL_STEPS = ['Research', 'Build UI', 'Preview and LLM as a judge'];
+const NEW_GOAL_STEPS = ['Research', 'Build UI', 'Preview and LLM as a judge', 'Commit', 'Deploy'];
 
 /** The tabs on the start page: the agents to chat with, and the Swarm board. */
 export function HomeTabs({ on }: { on: 'agents' | 'swarm' }) {
@@ -139,6 +139,8 @@ function Board() {
         )}
       </details>
 
+      <RunLog board={board} />
+
       {open?.kind === 'goal' && (
         <GoalDialog goal={open.id ? g : undefined} templates={board.templates.map((t) => t.title)}
                     onClose={() => setOpen(null)} onSave={async (body) => {
@@ -170,8 +172,12 @@ function Lane({ goal, board, act, onGoal, onStep }: {
           {goal.description && <span className="sw-goal__desc">{goal.description}</span>}
           <span className="sw-goal__meta">
             <span className="sw-meter" aria-hidden="true"><span style={{ width: `${goal.steps.length ? (100 * done) / goal.steps.length : 0}%` }} /></span>
-            {done}/{goal.steps.length} done{goal.resources.length ? ` · ${goal.resources.length} link${goal.resources.length > 1 ? 's' : ''}` : ''}
+            {done}/{goal.steps.length} done{(goal.iteration ?? 1) > 1 ? ` · iteration ${goal.iteration}` : ''}
+            {goal.resources.length ? ` · ${goal.resources.length} link${goal.resources.length > 1 ? 's' : ''}` : ''}
           </span>
+          {goal.auto && !running && goal.steps.some((x) => x.status === 'review' || x.status === 'approval') && (
+            <span className="sw-goal__paused">✋ Paused: waiting for you</span>
+          )}
         </button>
         <div className="sw-goal__actions">
           {running || goal.auto
@@ -359,8 +365,10 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
           {busy && step.progress.length > 0 && <ul className="sw-progress">{step.progress.map((p, n) => <li key={n}>{p}</li>)}</ul>}
           {step.verdict ? (
             <div className="sw-verdict">
-              <p><b>Score {step.verdict.score}/5</b> — {step.verdict.summary}</p>
-              <ul>{step.verdict.checks.map((c) => <li key={c.criterion} className={c.ok ? 'ok' : 'bad'}>{c.ok ? '✓' : '✗'} <b>{c.criterion}</b>: {c.note}</li>)}</ul>
+              <p><b>Score {step.verdict.score}/5</b>{(goal.iteration ?? 1) > 1 ? ` (iteration ${goal.iteration})` : ''} — {step.verdict.summary}</p>
+              {step.verdict.checks.some((c) => c.ok) && (
+                <ul aria-label="What's good">{step.verdict.checks.filter((c) => c.ok).map((c) => <li key={c.criterion} className="ok">✓ <b>{c.criterion}</b>: {c.note}</li>)}</ul>
+              )}
               <p className="sw-note">Judged by {step.verdict.judge}</p>
             </div>
           ) : step.output && (
@@ -378,7 +386,9 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
         </section>
       )}
 
-      {step && !busy && step.status !== 'idle' && (
+      {step?.verdict && !busy && <NextIteration key={step.runs} goal={goal} step={step} act={act} />}
+
+      {step && !busy && step.status !== 'idle' && step.kind !== 'judge' && (
         <div className="sw-redo">
           <label>Changes you'd like (optional)
             <textarea rows={2} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="e.g. Make the questions harder and add ORU examples" />
@@ -437,5 +447,138 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** On a judge's screen: pick the issues to fix, who fixes them, and run the next iteration (fix → judge again). */
+function NextIteration({ goal, step, act }: {
+  goal: SwarmGoal; step: SwarmStep; act: (fn: () => Promise<SwarmBoard>) => Promise<boolean>;
+}) {
+  const issues = (step.verdict?.checks ?? []).filter((c) => !c.ok);
+  const [picked, setPicked] = useState<number[]>(issues.map((_, n) => n));
+  const [extra, setExtra] = useState('');
+  const j = goal.steps.indexOf(step);
+  const makers = goal.steps.slice(0, j).filter((x) => x.kind === 'agent');
+  const [target, setTarget] = useState(makers[makers.length - 1]?.id ?? '');
+  const t = makers.find((x) => x.id === target);
+  const fixes = [...picked.map((n) => issues[n].fix || `${issues[n].criterion}: ${issues[n].note}`),
+                 ...extra.split('\n').map((x) => x.trim()).filter(Boolean)];
+  const between = t ? goal.steps.slice(goal.steps.indexOf(t) + 1, j).map((x) => x.title) : [];
+  if (!makers.length) return null;
+  if (!issues.length && step.verdict?.pass) {
+    return <p className="sw-note">Nothing to fix. {step.status === 'review' ? 'Accept it, then ' : ''}▶ Run goal goes on to the next steps (e.g. Commit and Deploy).</p>;
+  }
+  return (
+    <section className="sw-iter" aria-label="Next iteration">
+      <h3>Next iteration ({(goal.iteration ?? 1) + 1})</h3>
+      <ol className="sw-iter__steps">
+        <li>
+          <div className="sw-iter__head"><b>Pick the fixes</b>
+            {issues.length > 1 && <>
+              <button type="button" className="sw-btn sw-btn--quiet" onClick={() => setPicked(issues.map((_, n) => n))}>Select all</button>
+              <button type="button" className="sw-btn sw-btn--quiet" onClick={() => setPicked([])}>Select none</button>
+            </>}
+          </div>
+          {issues.length > 0 && (
+            <ul className="sw-fixes" aria-label="Suggested fixes">
+              {issues.map((c, n) => (
+                <li key={n}>
+                  <label className="sw-check">
+                    <input type="checkbox" checked={picked.includes(n)}
+                           onChange={(e) => setPicked(e.target.checked ? [...picked, n].sort() : picked.filter((x) => x !== n))} />
+                    <span><b>{c.criterion}</b> — {c.fix || c.note}{c.fix && c.note ? <span className="sw-fixes__why"> Why: {c.note}</span> : null}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          <label className="sw-iter__extra">Anything else to fix (optional, one per line)
+            <textarea rows={2} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="e.g. Use NHS colours" />
+          </label>
+        </li>
+        <li>
+          <b>Who fixes them</b>
+          <select aria-label="Step that fixes them" value={target} onChange={(e) => setTarget(e.target.value)}>
+            {makers.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+          </select>
+        </li>
+        <li>
+          <b>Run it</b>
+          <button type="button" className="sw-btn sw-btn--primary" disabled={!fixes.length || !t}
+                  onClick={() => act(() => api.swarmPost(`/goals/${goal.id}/steps/${step.id}/iterate`, { fixes, target }))}>
+            ▶ Fix {fixes.length} issue{fixes.length === 1 ? '' : 's'} and judge again
+          </button>
+          {t && <p className="sw-note">“{t.title}” runs with these fixes{between.length ? `, then ${between.join(', ')}` : ''}, then this judge scores
+            it again. The goal stops here so you can check the new score before Commit and Deploy.</p>}
+        </li>
+      </ol>
+    </section>
+  );
+}
+
+const ago = (ts: number) => new Date(ts * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** Every run, kept whether or not the work is ever committed, so you can compare models. */
+function RunLog({ board }: { board: SwarmBoard }) {
+  const [open, setOpen] = useState(false);
+  const [goal, setGoal] = useState('');
+  const [data, setData] = useState<{ runs: SwarmRun[]; models: SwarmModelStats[] } | null>(null);
+  const [view, setView] = useState<SwarmRun | null>(null);
+  const [error, setError] = useState('');
+  const c = board.counts;
+  const key = `${c.running}-${c.queued}-${c.done}-${c.failed}-${c.waiting}`;
+  useEffect(() => {
+    if (!open) return;
+    api.swarmRuns(goal).then(setData).catch((e) => setError((e as Error).message));
+  }, [open, goal, key]);
+  const goals = [...board.goals, ...board.archived];
+  return (
+    <details className="sw-log" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>Run log — every run, for comparing models</summary>
+      <div className="sw-log__body">
+        <label className="sw-log__filter">Goal
+          <select value={goal} onChange={(e) => setGoal(e.target.value)}>
+            <option value="">All goals</option>
+            {goals.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
+          </select>
+        </label>
+        {error && <p className="sw-error">{error}</p>}
+        {data && data.runs.length === 0 && <p className="sw-note">No runs yet.</p>}
+        {data && data.models.length > 0 && (
+          <div className="sw-table-wrap">
+            <table className="sw-table" aria-label="How each model did">
+              <thead><tr><th>Model</th><th>Used for</th><th>Runs</th><th>Finished</th><th>Failed</th><th>Avg time</th><th>Avg judge score</th><th>Avg length</th></tr></thead>
+              <tbody>{data.models.map((m) => (
+                <tr key={m.model + m.kind}><td>{m.model}</td><td>{m.kind === 'judge' ? 'Judging' : 'Doing steps'}</td><td>{m.runs}</td>
+                  <td>{m.runs ? Math.round((100 * m.finished) / m.runs) : 0}%</td><td>{m.failed}</td><td>{m.avg_seconds}s</td>
+                  <td>{m.avg_score ?? '—'}</td><td>{m.avg_chars.toLocaleString()} chars</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+        {data && data.runs.length > 0 && (
+          <div className="sw-table-wrap">
+            <table className="sw-table" aria-label="Runs">
+              <thead><tr><th>When</th><th>Goal</th><th>Step</th><th>Agent · model</th><th>Iteration</th><th>Result</th><th>Time</th><th>Score</th><th /></tr></thead>
+              <tbody>{data.runs.map((r) => (
+                <tr key={r.id}><td>{ago(r.ts)}</td><td>{r.goal}</td><td>{r.step}</td><td>{r.agent} · {r.model}</td><td>{r.iteration}</td>
+                  <td><span className={`sw-lozenge is-${r.status}`}>{LABEL[r.status] ?? r.status}</span></td><td>{r.seconds}s</td>
+                  <td>{r.score ?? '—'}</td>
+                  <td><button type="button" className="sw-btn sw-btn--quiet" onClick={() => api.swarmRun(r.id).then(setView)}>View</button></td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {view && (
+        <Dialog wide title={`${view.step} · run ${view.run}`} onClose={() => setView(null)}>
+          <p className="sw-note">{view.goal} · iteration {view.iteration} · {view.agent} · {view.model} · {view.seconds}s · {LABEL[view.status] ?? view.status}</p>
+          {view.feedback && <><h3>Feedback it was given</h3><pre className="sw-output">{view.feedback}</pre></>}
+          {view.error && <p className="sw-error">{view.error}</p>}
+          <h3>Result</h3>
+          <pre className="sw-output">{view.output || '(nothing)'}</pre>
+        </Dialog>
+      )}
+    </details>
   );
 }

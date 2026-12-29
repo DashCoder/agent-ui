@@ -1,7 +1,7 @@
 import type {
   Approval, AuditEvent, ChatMessage, Dashboard, HermesInfo, KnowledgeItem, SavedReply, SiteConfig, SiteSettings,
   StreamEvent, User, Conversation, ConversationMessage, Usage, PluginList, PluginCheck, PluginJob, ModelsOverview, ModelChoice, HermesModel,
-  OptionsList, EvalRun, EvalSetup, SwarmBoard, SwarmGoalIn, SwarmStepIn,
+  OptionsList, EvalRun, EvalSetup, SwarmBoard, SwarmGoalIn, SwarmStepIn, SwarmRun, SwarmModelStats,
 } from './types';
 
 /** Base URL of agent-api. Empty = same origin (Vite dev proxy or Caddy in production). */
@@ -199,6 +199,9 @@ export const api = {
     request<SwarmBoard>(`/api/admin/swarm/goals/${goal}/steps/${id}`, { method: 'PUT', body: json(st) }),
   swarmRemoveStep: (goal: string, id: string) =>
     request<SwarmBoard>(`/api/admin/swarm/goals/${goal}/steps/${id}`, { method: 'DELETE' }),
+  swarmRuns: (goal = '') =>
+    request<{ runs: SwarmRun[]; models: SwarmModelStats[] }>(`/api/admin/swarm/runs?goal=${encodeURIComponent(goal)}`),
+  swarmRun: (id: string) => request<SwarmRun>(`/api/admin/swarm/runs/${encodeURIComponent(id)}`),
   swarmHelp: (g: Omit<SwarmGoalIn, 'steps'>) =>
     request<{ prompt: string; model: string }>('/api/admin/swarm/help', { method: 'POST', body: json(g) }),
   pluginJob: (id: string) => request<PluginJob>(`/api/admin/plugins/jobs/${encodeURIComponent(id)}`),

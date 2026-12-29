@@ -208,7 +208,7 @@ export type ChatModel = 'local' | 'openrouter';
 /** Swarm board (agent-api routers/swarm.py): goals in rows, each with steps run by agents in parallel. */
 export type SwarmStatus = 'idle' | 'queued' | 'running' | 'review' | 'approval' | 'done' | 'failed' | 'stopped';
 export interface SwarmVerdict { score: number; pass: boolean; summary: string; judge: string;
-  checks: { criterion: string; ok: boolean; note: string }[] }
+  checks: { criterion: string; ok: boolean; note: string; fix?: string }[] }
 export interface SwarmStep {
   id: string; title: string; prompt: string; agent: string; kind: 'agent' | 'judge'; review: boolean;
   status: SwarmStatus; output: string; progress: string[]; error: string | null;
@@ -217,7 +217,7 @@ export interface SwarmStep {
 }
 export interface SwarmGoal {
   id: string; title: string; description: string; prompt: string; resources: string[]; archived: boolean;
-  order: number; seed: boolean; auto: boolean; createdAt: number; steps: SwarmStep[];
+  order: number; seed: boolean; auto: boolean; until?: string | null; iteration?: number; createdAt: number; steps: SwarmStep[];
 }
 export interface SwarmTemplate { title: string; prompt: string; kind: 'agent' | 'judge' }
 export interface SwarmBoard {
@@ -226,5 +226,12 @@ export interface SwarmBoard {
   counts: { running: number; queued: number; waiting: number; done: number; failed: number };
   started?: number;
 }
+export interface SwarmRun {
+  id: string; ts: number; goal_id: string; goal: string; step: string; kind: 'agent' | 'judge'; agent: string; model: string;
+  iteration: number; run: number; status: SwarmStatus; seconds: number; output_chars: number; score: number | null;
+  feedback: string; error: string | null; output?: string;
+}
+export interface SwarmModelStats { model: string; kind: 'agent' | 'judge'; runs: number; finished: number; failed: number;
+  avg_seconds: number; avg_score: number | null; avg_chars: number }
 export interface SwarmGoalIn { title: string; description: string; prompt: string; resources: string[]; steps?: string[] }
 export interface SwarmStepIn { title: string; prompt: string; agent: string; kind: 'agent' | 'judge'; review: boolean }

@@ -130,3 +130,62 @@ test('goals: edit with the prompt helper, add a new one, archive and bring back 
   await page.getByRole('button', { name: 'Bring back' }).click();
   await expect(titles).toHaveText(['Chapter of story with AI endings', 'Landing page', 'HL7 v2 Practise quiz']);
 });
+
+test('a judge with issues: pick all or some fixes, then run the next iteration and see the new score', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  const steps = hl7.getByRole('list', { name: 'Steps of HL7 v2 Practise quiz' });
+  await expect(steps.getByRole('button', { name: /^Commit: / })).toBeVisible();          // Commit and Deploy after the judge
+  await expect(steps.getByRole('button', { name: /^Deploy: / })).toBeVisible();
+  await steps.getByRole('button', { name: 'Preview and LLM as a judge: To do' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: '▶ Run this step' }).click();
+  const iter = dlg.getByRole('region', { name: 'Next iteration' });
+  await expect(iter).toBeVisible({ timeout: 10_000 });
+  const fixes = iter.getByRole('list', { name: 'Suggested fixes' }).getByRole('checkbox');
+  await expect(fixes).toHaveCount(2);
+  await expect(fixes.nth(0)).toBeChecked();
+  await expect(iter.getByText('Add 4 questions about ORU^R01 results')).toBeVisible();
+  await iter.getByRole('button', { name: 'Select none' }).click();
+  await expect(iter.getByRole('button', { name: /▶ Fix 0 issues/ })).toBeDisabled();
+  await iter.getByRole('button', { name: 'Select all' }).click();
+  await fixes.nth(1).uncheck();
+  await iter.getByLabel(/Anything else to fix/).fill('Use NHS colours');
+  await expect(iter.getByLabel('Step that fixes them')).toHaveValue(state.swarm.goals[0].steps[1].id);   // Build UI
+  await iter.getByRole('button', { name: '▶ Fix 2 issues and judge again' }).click();
+  expect(state.swarm.lastIterate).toEqual({ fixes: ['Add 4 questions about ORU^R01 results', 'Use NHS colours'],
+                                            target: state.swarm.goals[0].steps[1].id });
+  await expect(dlg.getByText('Score 5/5')).toBeVisible({ timeout: 15_000 });
+  await expect(dlg.getByText('(iteration 2)')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  await expect(hl7).toContainText('iteration 2');
+});
+
+test('the run log keeps every run and compares models', async ({ page }) => {
+  await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  const story = page.getByRole('region', { name: 'Goal: Chapter of story with AI endings' });
+  await story.getByRole('button', { name: '▶ Run goal' }).click();
+  await expect(story.getByRole('button', { name: 'Research: Done' })).toBeVisible({ timeout: 10_000 });
+  await page.getByText('Run log — every run, for comparing models').click();
+  const models = page.getByRole('table', { name: 'How each model did' });
+  await expect(models).toContainText('qwen3.6');
+  const runs = page.getByRole('table', { name: 'Runs' });
+  await expect(runs.getByRole('row')).toHaveCount(2, { timeout: 10_000 });          // header + one run
+  await runs.getByRole('button', { name: 'View' }).click();
+  await expect(page.getByRole('dialog', { name: 'Research · run 1' })).toContainText("Here's the page");
+});
+
+test('text boxes stay dark and readable, also while a step runs', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  const st = state.swarm.goals[0].steps[0];
+  st.status = 'running';
+  state.swarm.ticks.set(st.id, 999);
+  await page.goto('/swarm');
+  await page.getByRole('button', { name: 'Research: Running' }).click();
+  for (const box of [page.getByLabel('Name'), page.getByLabel('What this step should do')]) {
+    await expect(box).toBeDisabled();
+    expect(await box.evaluate((el) => getComputedStyle(el).webkitTextFillColor)).toBe('rgb(23, 43, 77)');
+  }
+});

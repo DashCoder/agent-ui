@@ -5,17 +5,19 @@ const TEMPLATES = [
   { title: 'Build UI', kind: 'agent', prompt: 'Build the user interface as one HTML page.' },
   { title: 'Preview and LLM as a judge', kind: 'judge', prompt: 'Compare the latest result with the main goal.' },
   { title: 'Success metrics', kind: 'agent', prompt: 'Define 3 to 5 success metrics.' },
+  { title: 'Commit', kind: 'agent', prompt: 'Commit the work and open a pull request.', review: true },
+  { title: 'Deploy', kind: 'agent', prompt: 'Deploy to the preview environment.', review: true },
 ];
 let n = 0;
 const sid = () => `s${++n}`;
 
 function step(title: string, extra: any = {}) {
   const t = TEMPLATES.find((x) => x.title === title) ?? { title, kind: 'agent', prompt: '' };
-  return { id: sid(), title: t.title, prompt: t.prompt, agent: '', kind: t.kind, review: false, status: 'idle', output: '',
+  return { id: sid(), title: t.title, prompt: t.prompt, agent: '', kind: t.kind, review: !!(t as any).review, status: 'idle', output: '',
            progress: [], error: null, approval: null, verdict: null, feedback: '', runs: 0, startedAt: null, finishedAt: null, ...extra };
 }
 function goal(title: string, steps: string[], order: number, extra: any = {}) {
-  return { id: sid(), title, description: '', prompt: '', resources: [], archived: false, order, seed: true, auto: false,
+  return { id: sid(), title, description: '', prompt: '', resources: [], archived: false, order, seed: true, auto: false, until: null, iteration: 1,
            createdAt: 0, steps: steps.map((s) => step(s)), ...extra };
 }
 
@@ -23,8 +25,10 @@ export function newSwarm() {
   return {
     ticks: new Map<string, number>(),
     lastRun: null as any,
+    lastIterate: null as any,
+    runs: [] as any[],
     goals: [
-      goal('HL7 v2 Practise quiz', ['Research', 'Build UI', 'Preview and LLM as a judge'], 0,
+      goal('HL7 v2 Practise quiz', ['Research', 'Build UI', 'Preview and LLM as a judge', 'Commit', 'Deploy'], 0,
            { description: 'A practice quiz for HL7 v2 messages.', prompt: 'Create a 20-question quiz.' }),
       goal('Chapter of story with AI endings', ['Research', 'Preview and LLM as a judge'], 1),
     ] as any[],
@@ -38,14 +42,30 @@ function view(s: Swarm) {
     if (!st) { s.ticks.delete(id); continue; }
     if (left > 0) { s.ticks.set(id, left - 1); if (st.status === 'queued') st.status = 'running'; continue; }
     s.ticks.delete(id);
+    const g = s.goals.find((x) => x.steps.includes(st));
     if (/install/.test(st.prompt)) {
       Object.assign(st, { status: 'approval', approval: { runId: 'r1', prompt: 'Allow the assistant to: install it' } });
     } else if (st.kind === 'judge') {
-      Object.assign(st, { status: 'review', output: 'Score 3/5', verdict: { score: 3, pass: false, summary: 'Misses ORU.', judge: 'claude',
-        checks: [{ criterion: 'Covers ORU', ok: false, note: 'No ORU questions' }] } });
+      const good = (g?.iteration ?? 1) > 1;
+      Object.assign(st, { status: good ? 'done' : 'review', output: `Score ${good ? 5 : 3}/5`, verdict: { score: good ? 5 : 3, pass: good,
+        summary: good ? 'Does what the goal asks.' : 'Misses ORU.', judge: 'claude',
+        checks: good ? [{ criterion: 'Covers ORU', ok: true, note: 'Has ORU questions' }] : [
+          { criterion: 'Covers ORU', ok: false, note: 'No ORU questions', fix: 'Add 4 questions about ORU^R01 results' },
+          { criterion: 'Explanations', ok: false, note: 'Too short', fix: 'Explain each answer in two sentences' },
+          { criterion: 'Works on phones', ok: true, note: 'Fits a phone' }] } });
+      if (g && g.until === st.id) { g.auto = false; g.until = null; }
     } else {
       Object.assign(st, { status: st.review ? 'review' : 'done', progress: [],
         output: `Here's the page:\n\`\`\`html\n<h1>Quiz for ${st.title}</h1>\n\`\`\`\n${st.feedback ? `Changed: ${st.feedback}` : ''}` });
+    }
+  }
+  for (const g of s.goals) for (const st of g.steps) {
+    if (['done', 'review', 'approval', 'failed'].includes(st.status) && st._logged !== st.runs && st.runs) {
+      st._logged = st.runs;
+      s.runs.unshift({ id: `run${s.runs.length + 1}`, ts: 1798550000 + s.runs.length * 60, goal_id: g.id, goal: g.title, step: st.title,
+        kind: st.kind, agent: st.kind === 'judge' ? 'LLM judge' : 'Builder', model: st.kind === 'judge' ? 'claude-sonnet' : 'qwen3.6',
+        iteration: g.iteration, run: st.runs, status: st.status, seconds: 12, output_chars: st.output.length,
+        score: st.verdict?.score ?? null, feedback: st.feedback, error: null, output: st.output });
     }
   }
   const goals = [...s.goals].sort((a, b) => a.order - b.order);
@@ -68,6 +88,15 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
 
   if (rest === '' && method === 'GET') return ok();
   if (rest === '/help') return [200, { prompt: `Make “${body.title}”: 20 questions, with explanations [check].`, model: 'claude-haiku' }];
+  if (rest.startsWith('/runs')) {
+    if (parts[1]) return [200, s.runs.find((r) => r.id === parts[1])];
+    const models = Object.values(s.runs.reduce((acc: any, r) => {
+      const k = r.model + r.kind; acc[k] ??= { model: r.model, kind: r.kind, runs: 0, finished: 0, failed: 0, avg_seconds: 12, avg_score: null, avg_chars: 50, scores: [] };
+      acc[k].runs++; if (['done', 'review'].includes(r.status)) acc[k].finished++; if (r.score) acc[k].scores.push(r.score);
+      acc[k].avg_score = acc[k].scores.length ? acc[k].scores.reduce((a: number, b: number) => a + b, 0) / acc[k].scores.length : null;
+      return acc; }, {})).map(({ scores, ...m }: any) => m);
+    return [200, { runs: s.runs.map(({ output, ...r }) => r), models }];
+  }
   if (rest === '/run-all') {
     let started = 0;
     for (const x of s.goals.filter((y) => !y.archived)) {
@@ -97,6 +126,18 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
   if (action === 'reset') { Object.assign(st, { status: 'idle', output: '', verdict: null }); return ok(); }
   if (action === 'accept') { st.status = 'done'; return ok(); }
   if (action === 'approve') { Object.assign(st, { status: body.approve ? 'done' : 'failed', approval: null, output: 'Done (mock): installed' }); return ok(); }
+  if (action === 'iterate') {
+    s.lastIterate = body;
+    const j = g.steps.indexOf(st);
+    const target = g.steps.find((x: any) => x.id === body.target);
+    g.steps.slice(g.steps.indexOf(target) + 1, j + 1).forEach((x: any) => { x.status = 'idle'; });
+    g.iteration += 1; g.auto = true; g.until = st.id;
+    target.feedback = body.fixes.join('\n'); run(target);
+    // the mock runs the rest of the iteration straight after the fix
+    const chain = g.steps.slice(g.steps.indexOf(target) + 1, j + 1);
+    chain.forEach((x: any, k: number) => { x.status = 'queued'; s.ticks.set(x.id, 2 + k); x.runs += 1; });
+    return ok();
+  }
   if (action === 'move') {
     const i = g.steps.indexOf(st); const j = Math.max(0, Math.min(g.steps.length - 1, i + body.by));
     g.steps.splice(j, 0, g.steps.splice(i, 1)[0]); return ok();
