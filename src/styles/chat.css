@@ -427,7 +427,7 @@
 .sw-goal__paused { font-size: 12px; font-weight: 700; color: #7f5f01; }
 .sw-meter { flex: 0 0 60px; height: 6px; border-radius: 3px; background: #dcdfe4; overflow: hidden; }
 .sw-meter span { display: block; height: 100%; background: #22a06b; }
-.sw-goal__actions { display: flex; gap: 6px; padding: 8px 12px 12px; }
+.sw-goal__actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 12px; }
 
 .sw-steps { list-style: none; margin: 0; padding: 2px 2px 6px; display: flex; gap: 22px; overflow-x: auto; align-items: stretch; }
 .sw-card { position: relative; flex: 0 0 200px; min-width: 0; width: 200px; }
@@ -610,3 +610,7 @@
 .sw-approving__warn { margin-top: 8px; padding: 8px 10px; background: #fff7d6; border: 1px solid #f5cd47; border-radius: 8px; }
 .sw-approving__warn p { margin: 0 0 6px; font-weight: 700; }
 @media (max-width: 560px) { .sw-approving dl div { grid-template-columns: 1fr; gap: 2px; } }
+.sw-card__peek { position: absolute; right: 52px; bottom: 34px; font-size: 12px; line-height: 1; padding: 3px 6px; border-radius: 4px;
+  border: 1px solid #b3b9c4; background: #fff; cursor: pointer; }
+.sw-card__peek:hover { background: #f1f2f4; }
+a.sw-btn { text-decoration: none; display: inline-flex; align-items: center; }

@@ -161,6 +161,10 @@ function Lane({ goal, board, act, onGoal, onStep }: {
 }) {
   const { config } = useSiteConfig();
   const [adding, setAdding] = useState(false);
+  const [show, setShow] = useState(false);
+  const [peek, setPeek] = useState<SwarmStep | null>(null);
+  const page = latestPage(goal);
+  const site = deployedUrl(goal);
   const running = goal.steps.some((s) => BUSY.includes(s.status));
   const done = goal.steps.filter((s) => s.status === 'done').length;
   const agent = (id: string) => board.agents.find((a) => a.id === id)?.name ?? id;
@@ -185,8 +189,11 @@ function Lane({ goal, board, act, onGoal, onStep }: {
           {running || goal.auto
             ? <button type="button" className="sw-btn" onClick={() => act(() => api.swarmPost(`/goals/${goal.id}/stop`))}>■ Stop</button>
             : <button type="button" className="sw-btn sw-btn--primary" onClick={() => act(() => api.swarmPost(`/goals/${goal.id}/run`))}>▶ Run goal</button>}
+          {page && <button type="button" className="sw-btn" onClick={() => setShow(true)} title={`The page from “${page.from.title}”`}>👁 Preview</button>}
+          {site && <a className="sw-btn" href={site} target="_blank" rel="noopener noreferrer" title={site}>🔗 Live site</a>}
           <button type="button" className="sw-btn sw-btn--quiet" onClick={() => act(() => api.swarmPost(`/goals/${goal.id}/archive`))}>Archive</button>
         </div>
+        {show && page && <FullPreview html={page.html} title={`${goal.title} — ${page.from.title}`} onClose={() => setShow(false)} />}
       </div>
       <ol className="sw-steps" aria-label={`Steps of ${goal.title}`}>
         {goal.steps.map((s, i) => (
@@ -212,6 +219,9 @@ function Lane({ goal, board, act, onGoal, onStep }: {
               </span>
             </button>
             {(s.log?.length ?? 0) > 0 && <LogButton step={s} onStop={() => act(() => api.swarmPost(`/goals/${goal.id}/steps/${s.id}/stop`))} />}
+            {!BUSY.includes(s.status) && s.kind === 'agent' && htmlPreview(s.output) && (
+              <button type="button" className="sw-card__peek" aria-label={`Preview the page from ${s.title}`} onClick={() => setPeek(s)}>👁</button>
+            )}
           </li>
         ))}
         <li className="sw-add">
@@ -229,6 +239,7 @@ function Lane({ goal, board, act, onGoal, onStep }: {
           )}
         </li>
       </ol>
+      {peek && <FullPreview html={htmlPreview(peek.output)!} title={`${goal.title} — ${peek.title}`} onClose={() => setPeek(null)} />}
     </section>
   );
 }
@@ -324,9 +335,26 @@ function GoalDialog({ goal, templates, onClose, onSave }: {
 
 /** The last ```html block in a result: shown as a live preview (sandboxed, no access to this site). */
 export function htmlPreview(text: string): string | null {
-  const all = [...text.matchAll(/```html\s*\n([\s\S]*?)```/gi)];
-  return all.length ? all[all.length - 1][1] : null;
+  if (!text) return null;
+  const fenced = [...text.matchAll(/```[ \t]*(html?|xhtml)?[^\n]*\n([\s\S]*?)(?:```|$)/gi)]
+    .filter((m) => m[1] || /<(!doctype html|html[\s>]|body[\s>])/i.test(m[2]))
+    .map((m) => m[2].trim())
+    .filter((h) => /<[a-z!][\s\S]*>/i.test(h));
+  if (fenced.length) return fenced[fenced.length - 1];
+  const raw = text.match(/<!doctype html[\s\S]*?(?:<\/html>|$)|<html[\s>][\s\S]*?(?:<\/html>|$)/i);   // a page with no code fence
+  return raw ? raw[0] : null;
 }
+
+/** The newest page made in a goal (by the steps before `before`, or all of them): what Preview shows. */
+export function latestPage(goal: SwarmGoal, before = goal.steps.length): { html: string; from: SwarmStep } | null {
+  for (let n = Math.min(before, goal.steps.length) - 1; n >= 0; n--) {
+    const s = goal.steps[n];
+    const html = s.kind === 'agent' ? htmlPreview(s.output) : null;
+    if (html) return { html, from: s };
+  }
+  return null;
+}
+const deployedUrl = (goal: SwarmGoal) => [...goal.steps].reverse().map((s) => s.facts?.url).find((u) => !!u && /^https?:\/\//i.test(u));
 
 function StepDialog({ goal, step, board, act, error, onClose }: {
   goal: SwarmGoal; step?: SwarmStep; board: SwarmBoard; error: string;
@@ -344,6 +372,8 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
   const changed = !step || (['title', 'prompt', 'agent', 'kind', 'review'] as const).some((k) => form[k] !== step[k]);
   const html = step ? htmlPreview(step.output) : null;
   const i = step ? goal.steps.indexOf(step) : -1;
+  const page = html && step ? { html, from: step } : step ? latestPage(goal, i) : null;
+  const site = step ? deployedUrl(goal) : undefined;
 
   return (
     <Dialog wide onClose={onClose} title={step
@@ -374,6 +404,15 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
       {step && !busy && (step.log?.length ?? 0) > 0 && (
         <details className="sw-runlog"><summary>Log of this run</summary><LiveLog step={step} tail={false} /></details>
       )}
+      {(page || site) && (
+        <div className="sw-preview-bar">
+          {html && <button type="button" className="sw-btn" aria-pressed={preview} onClick={() => setPreview((v) => !v)}>{preview ? 'Show the text' : '👁 Preview the page'}</button>}
+          {page && <button type="button" className="sw-btn" onClick={() => setFull(true)}>
+            {html ? '⛶ Full screen' : `👁 Preview the page from “${page.from.title}”`}</button>}
+          {site && <a className="sw-btn" href={site} target="_blank" rel="noopener noreferrer">🔗 Open the deployed site ↗</a>}
+        </div>
+      )}
+      {full && page && <FullPreview html={page.html} title={page.from.title} onClose={() => setFull(false)} />}
       {step && (step.output || step.progress.length > 0 || step.error || busy) && (
         <section className="sw-result" aria-label="Result">
           {step.error && <p className="sw-error">{step.error}</p>}
@@ -388,16 +427,9 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
             </div>
           ) : step.output && (
             <>
-              {html && (
-                <div className="sw-preview-bar">
-                  <button type="button" className="sw-btn" aria-pressed={preview} onClick={() => setPreview((v) => !v)}>{preview ? 'Show the text' : '👁 Preview the page'}</button>
-                  <button type="button" className="sw-btn" onClick={() => setFull(true)}>⛶ Full screen</button>
-                </div>
-              )}
               {preview && html
                 ? <iframe className="sw-preview" title={`Preview of ${step.title}`} sandbox="allow-scripts" srcDoc={html} />
                 : <pre className="sw-output">{step.output}</pre>}
-              {full && html && <FullPreview html={html} title={step.title} onClose={() => setFull(false)} />}
             </>
           )}
         </section>

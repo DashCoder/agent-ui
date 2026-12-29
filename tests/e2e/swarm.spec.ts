@@ -88,7 +88,7 @@ test('a step can be added from a template or custom, edited, previewed and re-ru
   await expect(sd).toBeVisible();
   await sd.getByLabel("Changes you'd like (optional)").fill('Add an index on topic');
   await sd.getByRole('button', { name: '▶ Run again with my changes' }).click();
-  expect(state.swarm.lastRun).toEqual({ step: 'Build Database Schema', feedback: 'Add an index on topic' });
+  await expect.poll(() => state.swarm.lastRun).toEqual({ step: 'Build Database Schema', feedback: 'Add an index on topic' });
   await expect(sd.getByText('Changed: Add an index on topic')).toBeVisible({ timeout: 10_000 });
 
   await sd.getByRole('button', { name: '← Move left' }).click();
@@ -164,7 +164,7 @@ test('a judge with issues: pick all or some fixes, then run the next iteration a
   await iter.getByLabel(/Anything else to fix/).fill('Use NHS colours');
   await expect(iter.getByLabel('Step that fixes them')).toHaveValue(state.swarm.goals[0].steps[1].id);   // Build UI
   await iter.getByRole('button', { name: '▶ Fix 2 issues and judge again' }).click();
-  expect(state.swarm.lastIterate).toEqual({ fixes: ['Add 4 questions about ORU^R01 results', 'Use NHS colours'],
+  await expect.poll(() => state.swarm.lastIterate).toEqual({ fixes: ['Add 4 questions about ORU^R01 results', 'Use NHS colours'],
                                             target: state.swarm.goals[0].steps[1].id });
   await expect(dlg.getByText('Score 5/5')).toBeVisible({ timeout: 15_000 });
   await expect(dlg.getByText('(iteration 2)')).toBeVisible();
@@ -280,6 +280,36 @@ test('before accepting a Commit, it shows the branch, pull request and files —
   const warn = page.getByRole('region', { name: "What you're approving" }).getByRole('alert');
   await expect(warn).toContainText("didn't say the address or which environment");
   await warn.getByRole('button', { name: 'Ask it to say exactly what it did' }).click();
-  expect(state.swarm.lastRun.step).toBe('Deploy');
+  await expect.poll(() => state.swarm.lastRun?.step).toBe('Deploy');
   expect(state.swarm.lastRun.feedback).toContain("Don't change or redo anything");
+});
+
+test('the newest page is easy to preview: on the goal, on the step tile, and from later steps; plus the live site', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  const g = state.swarm.goals[0];
+  const ui = g.steps.find((s: any) => s.title === 'Build UI');
+  // no code fence: Hermes often replies with the page as it is
+  Object.assign(ui, { status: 'done', runs: 1, output: 'Here is the page.\n<!doctype html><html><body><h1>Quiz v3</h1></body></html>\nDone.' });
+  const deploy = g.steps.find((s: any) => s.title === 'Deploy');
+  Object.assign(deploy, { status: 'done', runs: 1, output: 'Deployed.', facts: { url: 'https://quiz.staging.example', environment: 'staging' } });
+  await page.goto('/swarm');
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await expect(hl7.getByRole('link', { name: '🔗 Live site' })).toHaveAttribute('href', 'https://quiz.staging.example');
+
+  await hl7.getByRole('button', { name: '👁 Preview' }).click();
+  let full = page.getByRole('dialog', { name: 'Full-screen preview of HL7 v2 Practise quiz — Build UI' });
+  await expect(full.frameLocator('iframe').getByRole('heading', { name: 'Quiz v3' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await hl7.getByRole('button', { name: 'Preview the page from Build UI' }).click();
+  await expect(page.getByRole('dialog', { name: /Full-screen preview/ }).frameLocator('iframe').getByRole('heading', { name: 'Quiz v3' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await hl7.getByRole('button', { name: /^Commit: / }).click();                       // a later step still offers it
+  const dlg = page.getByRole('dialog', { name: /Commit/ });
+  await dlg.getByRole('button', { name: '👁 Preview the page from “Build UI”' }).click();
+  full = page.getByRole('dialog', { name: 'Full-screen preview of Build UI' });
+  await expect(full.frameLocator('iframe').getByRole('heading', { name: 'Quiz v3' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dlg.getByRole('link', { name: '🔗 Open the deployed site ↗' })).toBeVisible();
 });
