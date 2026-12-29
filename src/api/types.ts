@@ -204,3 +204,27 @@ export interface OptionGroup { id: string; title: string; items: OptionItem[] }
 export interface OptionsList { groups: OptionGroup[]; restarting?: boolean }
 
 export type ChatModel = 'local' | 'openrouter';
+
+/** Swarm board (agent-api routers/swarm.py): goals in rows, each with steps run by agents in parallel. */
+export type SwarmStatus = 'idle' | 'queued' | 'running' | 'review' | 'approval' | 'done' | 'failed' | 'stopped';
+export interface SwarmVerdict { score: number; pass: boolean; summary: string; judge: string;
+  checks: { criterion: string; ok: boolean; note: string }[] }
+export interface SwarmStep {
+  id: string; title: string; prompt: string; agent: string; kind: 'agent' | 'judge'; review: boolean;
+  status: SwarmStatus; output: string; progress: string[]; error: string | null;
+  approval: { runId: string; prompt: string } | null; verdict: SwarmVerdict | null; feedback: string; runs: number;
+  startedAt: number | null; finishedAt: number | null;
+}
+export interface SwarmGoal {
+  id: string; title: string; description: string; prompt: string; resources: string[]; archived: boolean;
+  order: number; seed: boolean; auto: boolean; createdAt: number; steps: SwarmStep[];
+}
+export interface SwarmTemplate { title: string; prompt: string; kind: 'agent' | 'judge' }
+export interface SwarmBoard {
+  goals: SwarmGoal[]; archived: SwarmGoal[]; agents: { id: string; name: string; hint: string }[];
+  templates: SwarmTemplate[]; maxParallel: number;
+  counts: { running: number; queued: number; waiting: number; done: number; failed: number };
+  started?: number;
+}
+export interface SwarmGoalIn { title: string; description: string; prompt: string; resources: string[]; steps?: string[] }
+export interface SwarmStepIn { title: string; prompt: string; agent: string; kind: 'agent' | 'judge'; review: boolean }

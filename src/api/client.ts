@@ -1,7 +1,7 @@
 import type {
   Approval, AuditEvent, ChatMessage, Dashboard, HermesInfo, KnowledgeItem, SavedReply, SiteConfig, SiteSettings,
   StreamEvent, User, Conversation, ConversationMessage, Usage, PluginList, PluginCheck, PluginJob, ModelsOverview, ModelChoice, HermesModel,
-  OptionsList, EvalRun, EvalSetup,
+  OptionsList, EvalRun, EvalSetup, SwarmBoard, SwarmGoalIn, SwarmStepIn,
 } from './types';
 
 /** Base URL of agent-api. Empty = same origin (Vite dev proxy or Caddy in production). */
@@ -185,6 +185,22 @@ export const api = {
   runEval: (plugin: string, prompt: string, criteria: string) =>
     request<EvalRun>(`/api/admin/evals/${encodeURIComponent(plugin)}/run`, { method: 'POST', body: json({ prompt, criteria }) }),
   evalRun: (id: string) => request<EvalRun>(`/api/admin/evals/runs/${encodeURIComponent(id)}`),
+  // Swarm board
+  swarm: () => request<SwarmBoard>('/api/admin/swarm'),
+  swarmPost: (path: string, body?: unknown) =>
+    request<SwarmBoard>(`/api/admin/swarm${path}`, { method: 'POST', ...(body === undefined ? {} : { body: json(body) }) }),
+  swarmAddGoal: (g: SwarmGoalIn) => request<SwarmBoard>('/api/admin/swarm/goals', { method: 'POST', body: json(g) }),
+  swarmEditGoal: (id: string, g: SwarmGoalIn) =>
+    request<SwarmBoard>(`/api/admin/swarm/goals/${id}`, { method: 'PUT', body: json(g) }),
+  swarmDeleteGoal: (id: string) => request<SwarmBoard>(`/api/admin/swarm/goals/${id}`, { method: 'DELETE' }),
+  swarmAddStep: (goal: string, st: SwarmStepIn) =>
+    request<SwarmBoard>(`/api/admin/swarm/goals/${goal}/steps`, { method: 'POST', body: json(st) }),
+  swarmEditStep: (goal: string, id: string, st: SwarmStepIn) =>
+    request<SwarmBoard>(`/api/admin/swarm/goals/${goal}/steps/${id}`, { method: 'PUT', body: json(st) }),
+  swarmRemoveStep: (goal: string, id: string) =>
+    request<SwarmBoard>(`/api/admin/swarm/goals/${goal}/steps/${id}`, { method: 'DELETE' }),
+  swarmHelp: (g: Omit<SwarmGoalIn, 'steps'>) =>
+    request<{ prompt: string; model: string }>('/api/admin/swarm/help', { method: 'POST', body: json(g) }),
   pluginJob: (id: string) => request<PluginJob>(`/api/admin/plugins/jobs/${encodeURIComponent(id)}`),
 
   simliToken: (agent?: string) => request<{ sessionToken: string; maxSessionSeconds: number }>('/api/simli/token',

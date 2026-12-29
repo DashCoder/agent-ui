@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import type { SiteConfig } from '../api/types';
 import { useSiteConfig } from '../hooks/useSiteConfig';
 import { avatarFor } from '../lib/avatar';
+import { HomeTabs } from '../pages/SwarmPage';
 import { PLUGINS } from '../plugins';
 
 export interface ChatAgent { id: string; name: string; intro: string; examples: string[]; href: string }
@@ -59,6 +60,7 @@ export function AgentHome() {
     <div className="home">
       <header className="home__head">
         <span className="home__brand">{config.brand.name}</span>
+        <HomeTabs on="agents" />
         <Link to="/admin" className="home__admin">Admin →</Link>
       </header>
       <main className="home__main">

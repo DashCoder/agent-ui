@@ -1,0 +1,132 @@
+import { expect, test } from '@playwright/test';
+import { mockApi } from './mockApi';
+
+test('the start page has an Agents tab and a Swarm tab; Swarm asks visitors to sign in', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/');
+  const tabs = page.getByRole('navigation', { name: 'Views' });
+  await expect(tabs.getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('link', { name: 'Swarm' }).click();
+  await expect(page).toHaveURL(/\/swarm$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Swarm' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign in to the admin →' })).toHaveAttribute('href', '/login?next=/swarm');
+});
+
+test('Swarm shows the two starter goals as rows of steps, and runs a goal with a spinner then done', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  const lanes = page.locator('.sw-lane');
+  await expect(lanes).toHaveCount(2);
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await expect(hl7.getByText('Main goal')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Goal: Chapter of story with AI endings' })).toBeVisible();
+  const steps = hl7.getByRole('list', { name: 'Steps of HL7 v2 Practise quiz' });
+  await expect(steps.getByRole('button', { name: 'Research: To do' })).toBeVisible();
+
+  await hl7.getByRole('button', { name: '▶ Run goal' }).click();
+  await expect(steps.getByRole('button', { name: 'Research: Running' }).getByRole('img', { name: 'Running' })).toBeVisible();
+  await expect(hl7.getByRole('button', { name: '■ Stop' })).toBeVisible();
+  await expect(steps.getByRole('button', { name: 'Research: Done' }).getByRole('img', { name: 'Done' })).toBeVisible({ timeout: 10_000 });
+  expect(state.swarm.goals[0].auto).toBe(true);
+});
+
+test('Run all goals starts every goal in parallel; a judge below 4 waits for you and can be accepted', async ({ page }) => {
+  await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  await page.getByRole('button', { name: '▶ Run all goals' }).click();
+  await expect(page.getByRole('list', { name: 'Summary' })).toContainText('2 running');
+  await expect(page.getByRole('list', { name: 'Summary' })).toContainText('2 done', { timeout: 10_000 });
+
+  const story = page.getByRole('region', { name: 'Goal: Chapter of story with AI endings' });
+  await story.getByRole('button', { name: 'Preview and LLM as a judge: To do' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: '▶ Run this step' }).click();
+  await expect(dlg.getByText('Check the result.')).toBeVisible({ timeout: 10_000 });
+  await expect(dlg.getByText('Score 3/5')).toBeVisible();
+  await expect(dlg.getByText('Covers ORU')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Summary' })).toContainText('1 waiting for you');
+  await dlg.getByRole('button', { name: "Accept — it's done" }).click();
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  await expect(story.getByRole('button', { name: 'Preview and LLM as a judge: Done' })).toBeVisible();
+});
+
+test('a step can be added from a template or custom, edited, previewed and re-run with feedback', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await hl7.getByRole('button', { name: '+ Add step' }).click();
+  await hl7.getByRole('menuitem', { name: 'Success metrics' }).click();
+  await expect(hl7.getByRole('button', { name: 'Success metrics: To do' })).toBeVisible();
+
+  await hl7.getByRole('button', { name: '+ Add step' }).click();
+  await hl7.getByRole('menuitem', { name: 'Custom step…' }).click();
+  const dlg = page.getByRole('dialog', { name: 'New step' });
+  await dlg.getByLabel('Name').fill('Build Database Schema');
+  await dlg.getByLabel('Done by').selectOption({ label: 'Kai' });
+  await dlg.getByLabel('What this step should do').fill('Tables for questions and answers');
+  await dlg.getByRole('button', { name: 'Add step' }).click();
+  await expect(dlg).toBeHidden();
+  const card = hl7.getByRole('button', { name: 'Build Database Schema: To do' });
+  await expect(card).toContainText('Kai');
+
+  await card.click();
+  const sd = page.getByRole('dialog');
+  await sd.getByRole('button', { name: '▶ Run this step' }).click();
+  await expect(sd.getByRole('button', { name: '👁 Preview the page' })).toBeVisible({ timeout: 10_000 });
+  await sd.getByRole('button', { name: '👁 Preview the page' }).click();
+  const frame = sd.frameLocator('iframe[title="Preview of Build Database Schema"]');
+  await expect(frame.getByRole('heading', { name: 'Quiz for Build Database Schema' })).toBeVisible();
+  await sd.getByLabel("Changes you'd like (optional)").fill('Add an index on topic');
+  await sd.getByRole('button', { name: '▶ Run again with my changes' }).click();
+  expect(state.swarm.lastRun).toEqual({ step: 'Build Database Schema', feedback: 'Add an index on topic' });
+  await expect(sd.getByText('Changed: Add an index on topic')).toBeVisible({ timeout: 10_000 });
+
+  await sd.getByRole('button', { name: '← Move left' }).click();
+  await expect.poll(() => state.swarm.goals[0].steps.map((s: any) => s.title).slice(-2)).toEqual(['Build Database Schema', 'Success metrics']);
+});
+
+test('an agent asking for approval shows ✋ and can be approved', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  state.swarm.goals[0].steps[0].prompt = 'install the quiz';
+  await page.goto('/swarm');
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await hl7.getByRole('button', { name: 'Research: To do' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: '▶ Run this step' }).click();
+  await expect(dlg.getByText('The agent asks for your OK:')).toBeVisible({ timeout: 10_000 });
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  await expect(hl7.getByRole('button', { name: 'Research: Needs approval' }).getByRole('img', { name: 'Needs approval' })).toHaveText('✋');
+  await hl7.getByRole('button', { name: 'Research: Needs approval' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(page.getByRole('dialog').getByText('Done (mock): installed')).toBeVisible();
+});
+
+test('goals: edit with the prompt helper, add a new one, archive and bring back under the others', async ({ page }) => {
+  await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  await page.getByRole('button', { name: 'Edit main goal: HL7 v2 Practise quiz' }).click();
+  let dlg = page.getByRole('dialog', { name: 'Main goal' });
+  await expect(dlg.getByLabel('Label')).toHaveValue('HL7 v2 Practise quiz');
+  await dlg.getByRole('button', { name: '✨ Help me write the prompt' }).click();
+  await expect(dlg.getByLabel('Suggested prompt')).toContainText('20 questions');
+  await dlg.getByRole('button', { name: 'Use this prompt' }).click();
+  await expect(dlg.getByLabel('Prompt', { exact: true })).toHaveValue(/20 questions, with explanations/);
+  await dlg.getByLabel(/Linked resources/).fill('https://hl7.org\n');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' })).toContainText('1 link');
+
+  await page.getByRole('button', { name: '+ New goal' }).click();
+  dlg = page.getByRole('dialog', { name: 'New goal' });
+  await dlg.getByLabel('Label').fill('Landing page');
+  await dlg.getByRole('button', { name: 'Add goal' }).click();
+  const titles = page.locator('.sw-goal__title');
+  await expect(titles).toHaveText(['HL7 v2 Practise quiz', 'Chapter of story with AI endings', 'Landing page']);
+  await expect(page.getByRole('region', { name: 'Goal: Landing page' }).getByRole('button', { name: /^Build UI/ })).toBeVisible();
+
+  await page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' }).getByRole('button', { name: 'Archive' }).click();
+  await expect(titles).toHaveText(['Chapter of story with AI endings', 'Landing page']);
+  await page.getByText('Archived goals (1)').click();
+  await page.getByRole('button', { name: 'Bring back' }).click();
+  await expect(titles).toHaveText(['Chapter of story with AI endings', 'Landing page', 'HL7 v2 Practise quiz']);
+});

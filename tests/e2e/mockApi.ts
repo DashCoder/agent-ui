@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { newSwarm, swarmRoute, type Swarm } from './mockSwarm';
 
 /**
  * In-memory fake of agent-api for UI tests. Mirrors the real endpoints closely enough
@@ -28,6 +29,8 @@ export interface MockState {
   options?: Record<string, string>;
   lastOptions?: any;
   password?: string;
+  /** The Swarm board (see mockSwarm.ts). */
+  swarm: Swarm;
 }
 
 export const SITE = {
@@ -47,7 +50,7 @@ function sse(events: object[]) {
 
 export async function mockApi(page: Page, opts: Partial<MockState> = {}): Promise<MockState> {
   const state: MockState = {
-    loggedIn: false, saved: [], knowledge: [], jobs: [], installerReady: true, log: [], evals: {}, evalResults: [],
+    swarm: newSwarm(), loggedIn: false, saved: [], knowledge: [], jobs: [], installerReady: true, log: [], evals: {}, evalResults: [],
     models: [{ id: 'demo', name: 'Demo agent', uses: 'Writes demo things', default: { provider: 'bedrock', model: 'eu.claude' },
                providers: ['ollama', 'openrouter', 'bedrock'], warnings: { openrouter: 'Demo text is sent to OpenRouter.' },
                current: { provider: 'bedrock', model: 'eu.claude' }, label: 'eu.claude (AWS Bedrock)' }],
@@ -326,6 +329,11 @@ export async function mockApi(page: Page, opts: Partial<MockState> = {}): Promis
         if (job.action === 'remove') state.plugins = state.plugins.filter((x) => x.key !== job.name);
       }
       return job ? json(route, job) : json(route, { detail: 'No such job' }, 404);
+    }
+    const sw = swarmRoute(state.swarm, path, method, body);
+    if (sw) {
+      if (!state.loggedIn) return json(route, { detail: 'Admin login required' }, 401);
+      return json(route, sw[1], sw[0]);
     }
     return json(route, { detail: `Not mocked: ${method} ${path}` }, 404);
   });

@@ -14,6 +14,14 @@ admin console. Built to sit in front of **[Hermes Agent](https://hermes-agent.no
 - Save any reply to the **Saved replies** side panel; **🔐 Save my work** links saved work to an email
 - Quick-reply chips, a **Learn and improve** toggle, file attachments, and replies read aloud (Web Speech API)
 
+**Swarm (`/swarm`)** — run many agents in parallel
+- A tab next to *Agents* on the start page. Each goal is a row: the **Main goal** tile, then its steps left to right
+  (Research → Build UI → Preview and LLM as a judge → …), like a Jira board
+- A spinner while an agent works; ✓ when done; ✋ when it waits for your review or approval
+- Run one step, a whole goal (steps in order), or every goal at once; re-run a step with your feedback
+- **✨ Help me write the prompt** turns a goal's label, description and links into a detailed prompt
+- Archive goals and bring them back; preview a built page (sandboxed) right in the step
+
 **Admin console (`/admin`)**
 - Dashboard with a *Getting started* checklist and stats
 - Builder (chat preview), Avatar, Phone, Calendar, Knowledge, **Audit trail**, **Hermes** (status, skills, setup steps, link to the full

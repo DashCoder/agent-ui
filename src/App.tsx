@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ChatPage } from './pages/ChatPage';
 import { LoginPage } from './pages/LoginPage';
+import { SwarmPage } from './pages/SwarmPage';
 import { AdminLayout } from './pages/admin/AdminLayout';
 import { AgentLogs } from './pages/admin/AgentLogs';
 import { AgentPage } from './pages/admin/AgentPage';
@@ -27,6 +28,7 @@ export function App() {
     <Routes>
       <Route path="/" element={<ChatPage />} />
       <Route path="/chat" element={<ChatPage />} />
+      <Route path="/swarm" element={<SwarmPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<Dashboard />} />
