@@ -195,7 +195,7 @@ function Lane({ goal, board, act, onGoal, onStep }: {
                 <StatusIcon status={s.status} />
               </span>
               <span className="sw-card__title">{s.title}</span>
-              {s.status === 'running' && s.progress.length > 0 && <span className="sw-card__now">{s.progress[s.progress.length - 1]}</span>}
+              {s.status === 'running' && <span className="sw-card__now">{nowText(s)}</span>}
               {s.status === 'approval' && <span className="sw-card__now">The agent asks for your OK</span>}
               {s.verdict && <span className="sw-card__now">Judge: {s.verdict.score}/5</span>}
               <span className="sw-card__foot">
@@ -206,6 +206,7 @@ function Lane({ goal, board, act, onGoal, onStep }: {
                 <span className={`sw-lozenge is-${s.status}`}>{LABEL[s.status]}</span>
               </span>
             </button>
+            {(s.log?.length ?? 0) > 0 && <LogButton step={s} onStop={() => act(() => api.swarmPost(`/goals/${goal.id}/steps/${s.id}/stop`))} />}
           </li>
         ))}
         <li className="sw-add">
@@ -359,10 +360,13 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
         </div>
       )}
 
-      {step && (step.output || step.progress.length > 0 || step.error) && (
+      {step && !busy && (step.log?.length ?? 0) > 0 && (
+        <details className="sw-runlog"><summary>Log of this run</summary><LiveLog step={step} tail={false} /></details>
+      )}
+      {step && (step.output || step.progress.length > 0 || step.error || busy) && (
         <section className="sw-result" aria-label="Result">
           {step.error && <p className="sw-error">{step.error}</p>}
-          {busy && step.progress.length > 0 && <ul className="sw-progress">{step.progress.map((p, n) => <li key={n}>{p}</li>)}</ul>}
+          {busy && <LiveLog step={step} tail={false} onStop={() => act(() => api.swarmPost(`${base}/stop`))} />}
           {step.verdict ? (
             <div className="sw-verdict">
               <p><b>Score {step.verdict.score}/5</b>{(goal.iteration ?? 1) > 1 ? ` (iteration ${goal.iteration})` : ''} — {step.verdict.summary}</p>
@@ -580,5 +584,114 @@ function RunLog({ board }: { board: SwarmBoard }) {
         </Dialog>
       )}
     </details>
+  );
+}
+
+/** A clock that ticks every second while something is shown (for "running 4m 12s", "last activity 9s ago"). */
+function useNow(on = true) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    if (!on) return;
+    const t = window.setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => window.clearInterval(t);
+  }, [on]);
+  return now;
+}
+
+const dur = (sec: number) => {
+  const s = Math.max(0, Math.round(sec));
+  return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
+};
+const kchars = (n = 0) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+/** No news from the model for this long while it writes or uses a tool looks stuck. Reading a long task on a local
+ * model is quiet by nature, so it gets longer. */
+const STUCK_S = { writing: 120, tool: 180, reading: 600 } as const;
+
+function nowText(s: SwarmStep): string {
+  const a = s.activity;
+  if (!a) return s.progress[s.progress.length - 1] ?? 'Starting…';
+  if (a.phase === 'writing') return `Writing · ${kchars(a.chars)} characters`;
+  if (a.phase === 'tool') return s.progress[s.progress.length - 1] ?? 'Using a tool…';
+  return 'Reading the task…';
+}
+
+function stuck(s: SwarmStep, now: number): number | null {
+  const a = s.activity;
+  if (s.status !== 'running' || !a?.lastAt) return null;
+  const quiet = now - a.lastAt;
+  return quiet > STUCK_S[a.phase ?? 'reading'] ? quiet : null;
+}
+
+/** What a step is doing, live: counters, a warning if it looks stuck, the log, and the newest output. */
+export function LiveLog({ step, onStop, tail: showTail = true }: { step: SwarmStep; onStop?: () => void; tail?: boolean }) {
+  const live = BUSY.includes(step.status);
+  const now = useNow(live);
+  const a = step.activity ?? {};
+  const quiet = stuck(step, now);
+  const end = step.finishedAt ?? now;
+  const tail = step.output.slice(-700);
+  return (
+    <div className="sw-live" aria-label={`Log of ${step.title}`}>
+      <dl className="sw-live__stats">
+        <div><dt>Status</dt><dd><StatusIcon status={step.status} /> {LABEL[step.status]}</dd></div>
+        {step.startedAt && <div><dt>{live ? 'Running for' : 'Took'}</dt><dd>{dur(end - step.startedAt)}</dd></div>}
+        {a.model && <div><dt>Model</dt><dd>{a.model}</dd></div>}
+        {live && a.lastAt && <div><dt>Last activity</dt><dd>{dur(now - a.lastAt)} ago</dd></div>}
+        <div><dt>Written so far</dt><dd>{(a.chars ?? step.output.length).toLocaleString()} characters (≈{Math.round((a.chars ?? step.output.length) / 4).toLocaleString()} tokens)</dd></div>
+        {(a.tokensIn ?? 0) > 0 && <div><dt>Tokens used</dt><dd>{a.tokensIn!.toLocaleString()} in · {(a.tokensOut ?? 0).toLocaleString()} out{a.rounds ? ` · ${a.rounds} round${a.rounds > 1 ? 's' : ''}` : ''}</dd></div>}
+      </dl>
+      {quiet !== null && (
+        <p className="sw-live__warn" role="status">
+          ⚠ Nothing new for {dur(quiet)}. It may be stuck{a.phase === 'reading' ? ' (or a slow local model is still reading)' : ''}.
+          {onStop && <> <button type="button" className="sw-btn" onClick={onStop}>■ Stop it</button></>}
+        </p>
+      )}
+      {a.model && /ollama|qwen|llama|gemma|local/i.test(a.model) && <p className="sw-note">Local model: no token costs, but long tasks are slow.</p>}
+      <ol className="sw-live__log">
+        {(step.log ?? []).map((l, n) => (
+          <li key={n}><time>{new Date(l.t * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time> {l.text}</li>
+        ))}
+      </ol>
+      {live && showTail && tail && (<>
+        <p className="sw-note">Newest output:</p>
+        <pre className="sw-live__tail">{step.output.length > 700 ? '…' : ''}{tail}</pre>
+      </>)}
+    </div>
+  );
+}
+
+/** The Log button on a step's tile: a popover with what's going on, updated live. */
+function LogButton({ step, onStop }: { step: SwarmStep; onStop: () => void }) {
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pos) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !pop.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setPos(null);
+    };
+    window.addEventListener('keydown', close);
+    window.addEventListener('mousedown', close);
+    return () => { window.removeEventListener('keydown', close); window.removeEventListener('mousedown', close); };
+  }, [pos]);
+  const toggle = () => {
+    if (pos) return setPos(null);
+    const r = btn.current!.getBoundingClientRect();
+    const w = Math.min(440, window.innerWidth - 16);
+    setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) });
+  };
+  const quiet = stuck(step, Date.now() / 1000);
+  return (
+    <>
+      <button type="button" ref={btn} className={`sw-card__log ${quiet !== null ? 'is-warn' : ''}`} aria-expanded={!!pos}
+              aria-label={`Log of ${step.title}`} title="What's going on" onClick={toggle}>{quiet !== null ? '⚠ Log' : 'Log'}</button>
+      {pos && (
+        <div className="sw-pop" role="dialog" aria-label={`What ${step.title} is doing`} ref={pop}
+             style={{ top: pos.top, left: pos.left, maxHeight: `calc(100vh - ${pos.top + 12}px)` }}>
+          <div className="sw-pop__head"><b>{step.title}</b><button type="button" className="sw-x" aria-label="Close log" onClick={() => setPos(null)}>×</button></div>
+          <LiveLog step={step} onStop={BUSY.includes(step.status) ? () => { onStop(); } : undefined} />
+        </div>
+      )}
+    </>
   );
 }

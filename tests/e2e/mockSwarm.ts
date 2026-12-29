@@ -83,7 +83,13 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
   const g = parts[0] === 'goals' && parts[1] ? s.goals.find((x) => x.id === parts[1]) : undefined;
   const st = g && parts[2] === 'steps' && parts[3] ? g.steps.find((x: any) => x.id === parts[3]) : undefined;
   const order = () => Math.max(-1, ...s.goals.map((x) => x.order)) + 1;
-  const run = (x: any) => { Object.assign(x, { status: 'running', output: '', progress: ['Reading the goal…'], verdict: null, runs: x.runs + 1 }); s.ticks.set(x.id, 1); };
+  const run = (x: any) => {
+    const t = Date.now() / 1000;
+    Object.assign(x, { status: 'running', output: '', progress: ['Reading the goal…'], verdict: null, runs: x.runs + 1, startedAt: t,
+      activity: { model: 'qwen3.6:35b-a3b (Local model (Ollama))', phase: 'reading', chars: 0, lastAt: t, rounds: 1 },
+      log: [{ t, text: 'Started: agent using qwen3.6:35b-a3b' }, { t, text: 'Round 1: the model reads 41,000 characters (≈10,250 tokens)' }] });
+    s.ticks.set(x.id, 1);
+  };
   const ok = (): [number, unknown] => [200, view(s)];
 
   if (rest === '' && method === 'GET') return ok();

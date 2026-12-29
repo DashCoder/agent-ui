@@ -214,6 +214,10 @@ export interface SwarmStep {
   status: SwarmStatus; output: string; progress: string[]; error: string | null;
   approval: { runId: string; prompt: string } | null; verdict: SwarmVerdict | null; feedback: string; runs: number;
   startedAt: number | null; finishedAt: number | null;
+  /** What's going on right now (the Log button): a line per event, and live counters. */
+  log?: { t: number; text: string }[];
+  activity?: { model?: string; phase?: 'reading' | 'writing' | 'tool'; chars?: number; tokensIn?: number; tokensOut?: number;
+               rounds?: number; lastAt?: number } | null;
 }
 export interface SwarmGoal {
   id: string; title: string; description: string; prompt: string; resources: string[]; archived: boolean;

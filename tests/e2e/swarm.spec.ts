@@ -189,3 +189,28 @@ test('text boxes stay dark and readable, also while a step runs', async ({ page 
     expect(await box.evaluate((el) => getComputedStyle(el).webkitTextFillColor)).toBe('rgb(23, 43, 77)');
   }
 });
+
+test('a running step has a Log button: what it is doing, tokens, and a warning with Stop when it looks stuck', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  const st = state.swarm.goals[0].steps[1];                                   // Build UI
+  const t = Date.now() / 1000;
+  Object.assign(st, { status: 'running', startedAt: t - 900, output: '<!doctype html><h1>Quiz',
+    activity: { model: 'qwen3.6:35b-a3b (Local model (Ollama))', phase: 'writing', chars: 23, tokensIn: 10250, tokensOut: 6, rounds: 1, lastAt: t - 400 },
+    log: [{ t: t - 900, text: 'Started: agent using qwen3.6:35b-a3b' }, { t: t - 410, text: 'First words after 8m 10s: it has read the task and is writing' }] });
+  state.swarm.ticks.set(st.id, 999);
+  await page.goto('/swarm');
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await expect(hl7.getByRole('button', { name: 'Build UI: Running' })).toContainText('Writing · 23 characters');
+  await hl7.getByRole('button', { name: 'Log of Build UI' }).click();
+  const pop = page.getByRole('dialog', { name: 'What Build UI is doing' });
+  await expect(pop).toContainText('Running for15m');
+  await expect(pop).toContainText('10,250 in · 6 out');
+  await expect(pop).toContainText('First words after 8m 10s');
+  await expect(pop).toContainText('Local model: no token costs');
+  await expect(pop.getByRole('status')).toContainText('Nothing new for 6m');
+  await expect(pop.locator('.sw-live__tail')).toContainText('<h1>Quiz');
+  await pop.getByRole('button', { name: '■ Stop it' }).click();
+  await expect(hl7.getByRole('button', { name: 'Build UI: Stopped' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+});
