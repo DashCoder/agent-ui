@@ -596,3 +596,17 @@
 .sw-full__stage iframe { height: 100%; max-width: 100%; border: 0; background: #fff; transition: width .2s; }
 .sw-card__cost { font-size: 12px; font-weight: 700; color: #216e4e; font-variant-numeric: tabular-nums; }
 .sw-goal__spent { color: #216e4e; font-weight: 700; }
+
+/* Swarm: what you're approving (Commit/Deploy) */
+.sw-approving { margin: 10px 0; padding: 12px 14px; border: 2px solid #579dff; border-radius: 10px; background: #f0f6ff; color: #172b4d; }
+.sw-approving h3 { margin: 0 0 8px; font-size: 16px; }
+.sw-approving dl { margin: 0; display: grid; gap: 6px; }
+.sw-approving dl div { display: grid; grid-template-columns: 130px 1fr; gap: 10px; align-items: start; }
+.sw-approving dt { font-weight: 800; font-size: 13px; color: #44546f; }
+.sw-approving dd { margin: 0; font-size: 14px; word-break: break-word; }
+.sw-approving code { font-size: 13px; background: #fff; border: 1px solid #c9cff6; border-radius: 4px; padding: 1px 5px; }
+.sw-approving a { color: #0c66e4; font-weight: 700; }
+.sw-files { margin: 0; padding-left: 16px; display: grid; gap: 2px; max-height: 160px; overflow-y: auto; }
+.sw-approving__warn { margin-top: 8px; padding: 8px 10px; background: #fff7d6; border: 1px solid #f5cd47; border-radius: 8px; }
+.sw-approving__warn p { margin: 0 0 6px; font-weight: 700; }
+@media (max-width: 560px) { .sw-approving dl div { grid-template-columns: 1fr; gap: 2px; } }

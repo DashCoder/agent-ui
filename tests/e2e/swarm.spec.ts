@@ -253,3 +253,33 @@ test('every step shows its cost: real from OpenRouter, ≈ estimated otherwise; 
   await expect(page.getByRole('table', { name: 'Runs' })).toContainText('≈ US$0.0081');
   await expect(page.getByText(/Total:/)).toContainText('≈ US$0.0081');
 });
+
+test('before accepting a Commit, it shows the branch, pull request and files — or warns that it is missing', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  const commit = state.swarm.goals[0].steps.find((s: any) => s.title === 'Commit');
+  Object.assign(commit, { status: 'review', runs: 1, output: 'Committed.', log: [{ t: 1, text: 'Ended' }],
+    facts: { repo: 'DashCoder/hl7-quiz', branch: 'swarm/hl7-v2-practise-quiz', commit: '3f9c2ab',
+             pr: 'https://github.com/DashCoder/hl7-quiz/pull/12', files: ['index.html', 'schema.sql'] } });
+  const deploy = state.swarm.goals[0].steps.find((s: any) => s.title === 'Deploy');
+  Object.assign(deploy, { status: 'review', runs: 1, output: 'Deployed somewhere.', log: [{ t: 1, text: 'Ended' }], facts: {} });
+  await page.goto('/swarm');
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await expect(hl7.getByRole('button', { name: 'Commit: Check it' })).toContainText('⎇ swarm/hl7-v2-practise-quiz');
+  await hl7.getByRole('button', { name: 'Commit: Check it' }).click();
+  const card = page.getByRole('region', { name: "What you're approving" });
+  await expect(card).toContainText('Branchswarm/hl7-v2-practise-quiz');
+  await expect(card).toContainText('Commit3f9c2ab');
+  await expect(card.getByRole('link', { name: /github.com\/DashCoder\/hl7-quiz\/pull\/12/ })).toHaveAttribute('target', '_blank');
+  await expect(card).toContainText('Files (2)');
+  await expect(card).toContainText("doesn't merge anything");
+  await page.getByRole('button', { name: 'Accept the commit on swarm/hl7-v2-practise-quiz' }).click();
+  await expect(hl7.getByRole('button', { name: 'Commit: Done' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+
+  await hl7.getByRole('button', { name: 'Deploy: Check it' }).click();
+  const warn = page.getByRole('region', { name: "What you're approving" }).getByRole('alert');
+  await expect(warn).toContainText("didn't say the address or which environment");
+  await warn.getByRole('button', { name: 'Ask it to say exactly what it did' }).click();
+  expect(state.swarm.lastRun.step).toBe('Deploy');
+  expect(state.swarm.lastRun.feedback).toContain("Don't change or redo anything");
+});

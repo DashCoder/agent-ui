@@ -216,6 +216,9 @@ export interface SwarmStep {
   startedAt: number | null; finishedAt: number | null;
   /** What's going on right now (the Log button): a line per event, and live counters. */
   log?: { t: number; text: string }[];
+  /** What a Commit/Deploy step says it did (read from its reply), shown before you approve it. */
+  facts?: { repo?: string; branch?: string; commit?: string; pr?: string; files?: string[]; environment?: string;
+            url?: string; rollback?: string };
   activity?: { model?: string; phase?: 'reading' | 'writing' | 'tool'; chars?: number; tokensIn?: number; tokensOut?: number;
                rounds?: number; lastAt?: number; cost?: number | null; costEstimated?: boolean; free?: boolean;
                tokensEstimated?: boolean } | null;

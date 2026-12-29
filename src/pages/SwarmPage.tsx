@@ -200,6 +200,8 @@ function Lane({ goal, board, act, onGoal, onStep }: {
               {s.status === 'running' && <span className="sw-card__now">{nowText(s)}</span>}
               {s.status === 'approval' && <span className="sw-card__now">The agent asks for your OK</span>}
               {s.verdict && <span className="sw-card__now">Judge: {s.verdict.score}/5</span>}
+              {!BUSY.includes(s.status) && s.facts?.branch && <span className="sw-card__now" title={`Branch ${s.facts.branch}`}>⎇ {s.facts.branch}</span>}
+              {!BUSY.includes(s.status) && s.facts?.url && <span className="sw-card__now" title={s.facts.url}>🔗 {s.facts.url.replace(/^https?:\/\//, '')}</span>}
               {s.activity && <span className="sw-card__cost" title="Cost of the latest run (≈ = estimate)">{money(s.activity.cost, s.activity.costEstimated, s.activity.free)}</span>}
               <span className="sw-card__foot">
                 <span className="sw-card__who">
@@ -357,10 +359,15 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
           <button type="button" className="sw-btn" onClick={() => act(() => api.swarmPost(`${base}/approve`, { approve: false }))}>Decline</button>
         </div>
       )}
+      {step && (step.status === 'review' || step.status === 'approval') && step.kind === 'agent' && (isShip(step) || hasFacts(step)) && (
+        <Approving step={step} onAsk={() => act(() => api.swarmPost(`${base}/run`, { feedback: ASK_FACTS }))} />
+      )}
       {step?.status === 'review' && (
         <div className="sw-ask">
           <p><b>✋ Check the result.</b> {step.verdict && !step.verdict.pass ? 'The judge scored it below 4/5. ' : ''}Accept it, or ask for changes below.</p>
-          <button type="button" className="sw-btn sw-btn--primary" onClick={() => act(() => api.swarmPost(`${base}/accept`))}>Accept — it's done</button>
+          <button type="button" className="sw-btn sw-btn--primary" onClick={() => act(() => api.swarmPost(`${base}/accept`))}>
+            {step.facts?.branch && /commit/i.test(step.title) ? `Accept the commit on ${step.facts.branch}` : "Accept — it's done"}
+          </button>
         </div>
       )}
 
@@ -753,5 +760,44 @@ function FullPreview({ html, title, onClose }: { html: string; title: string; on
                 srcDoc={html} style={{ width: SIZES[size] }} />
       </div>
     </div>
+  );
+}
+
+const isShip = (s: SwarmStep) => /commit|deploy|push|release|merge/i.test(s.title);
+const hasFacts = (s: SwarmStep) => Object.keys(s.facts ?? {}).length > 0;
+const isLink = (u?: string) => !!u && /^https?:\/\//i.test(u);
+export const ASK_FACTS = 'Don\'t change or redo anything. Just say exactly what you already did, ending with these lines: '
+  + 'REPO: <owner/name>, BRANCH: <branch name>, COMMIT: <commit id>, PULL REQUEST: <link>, FILES: (one per line), '
+  + 'and for a deploy also ENVIRONMENT, URL and ROLLBACK.';
+
+/** Before you accept or approve a Commit/Deploy step: exactly what it did, and a warning if it didn't say. */
+function Approving({ step, onAsk }: { step: SwarmStep; onAsk: () => void }) {
+  const f = step.facts ?? {};
+  const deploy = /deploy|release/i.test(step.title);
+  const missing = deploy ? (['url', 'environment'] as const).filter((k) => !f[k])
+    : (['branch', 'pr'] as const).filter((k) => !f[k]);
+  const names: Record<string, string> = { branch: 'which branch', pr: 'the pull request link', url: 'the address', environment: 'which environment' };
+  const rows: [string, ReactNode][] = [];
+  if (f.repo) rows.push(['Repository', isLink(`https://github.com/${f.repo}`) && /^[\w.-]+\/[\w.-]+$/.test(f.repo)
+    ? <a href={`https://github.com/${f.repo}`} target="_blank" rel="noopener noreferrer">{f.repo} ↗</a> : f.repo]);
+  if (f.branch) rows.push(['Branch', <code>{f.branch}</code>]);
+  if (f.commit) rows.push(['Commit', <code>{f.commit}</code>]);
+  if (f.pr) rows.push(['Pull request', isLink(f.pr) ? <a href={f.pr} target="_blank" rel="noopener noreferrer">{f.pr.replace(/^https?:\/\/(www\.)?/, '')} ↗</a> : f.pr]);
+  if (f.environment) rows.push(['Environment', f.environment]);
+  if (f.url) rows.push(['Address', isLink(f.url) ? <a href={f.url} target="_blank" rel="noopener noreferrer">{f.url} ↗</a> : f.url]);
+  if (f.rollback) rows.push(['How to undo it', f.rollback]);
+  if (f.files?.length) rows.push([`Files (${f.files.length})`, <ul className="sw-files">{f.files.map((x) => <li key={x}><code>{x}</code></li>)}</ul>]);
+  return (
+    <section className="sw-approving" aria-label="What you're approving">
+      <h3>What you're approving</h3>
+      {rows.length > 0 && <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
+      {missing.length > 0 && (
+        <div className="sw-approving__warn" role="alert">
+          <p>⚠ The agent didn't say {missing.map((k) => names[k]).join(' or ')}. Don't accept until you know what it did.</p>
+          <button type="button" className="sw-btn" onClick={onAsk}>Ask it to say exactly what it did</button>
+        </div>
+      )}
+      {!deploy && f.pr && <p className="sw-note">Accepting doesn't merge anything: review and merge the pull request on GitHub.</p>}
+    </section>
   );
 }
