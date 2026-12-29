@@ -200,7 +200,7 @@ export const api = {
   swarmRemoveStep: (goal: string, id: string) =>
     request<SwarmBoard>(`/api/admin/swarm/goals/${goal}/steps/${id}`, { method: 'DELETE' }),
   swarmRuns: (goal = '') =>
-    request<{ runs: SwarmRun[]; models: SwarmModelStats[] }>(`/api/admin/swarm/runs?goal=${encodeURIComponent(goal)}`),
+    request<{ runs: SwarmRun[]; models: SwarmModelStats[]; totalCost?: number | null; totalEstimated?: boolean }>(`/api/admin/swarm/runs?goal=${encodeURIComponent(goal)}`),
   swarmRun: (id: string) => request<SwarmRun>(`/api/admin/swarm/runs/${encodeURIComponent(id)}`),
   swarmHelp: (g: Omit<SwarmGoalIn, 'steps'>) =>
     request<{ prompt: string; model: string }>('/api/admin/swarm/help', { method: 'POST', body: json(g) }),

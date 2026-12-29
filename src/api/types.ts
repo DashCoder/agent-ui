@@ -217,25 +217,28 @@ export interface SwarmStep {
   /** What's going on right now (the Log button): a line per event, and live counters. */
   log?: { t: number; text: string }[];
   activity?: { model?: string; phase?: 'reading' | 'writing' | 'tool'; chars?: number; tokensIn?: number; tokensOut?: number;
-               rounds?: number; lastAt?: number } | null;
+               rounds?: number; lastAt?: number; cost?: number | null; costEstimated?: boolean; free?: boolean;
+               tokensEstimated?: boolean } | null;
 }
 export interface SwarmGoal {
   id: string; title: string; description: string; prompt: string; resources: string[]; archived: boolean;
   order: number; seed: boolean; auto: boolean; until?: string | null; iteration?: number; createdAt: number; steps: SwarmStep[];
+  spent?: { cost: number | null; estimated: boolean };
 }
 export interface SwarmTemplate { title: string; prompt: string; kind: 'agent' | 'judge' }
 export interface SwarmBoard {
   goals: SwarmGoal[]; archived: SwarmGoal[]; agents: { id: string; name: string; hint: string }[];
   templates: SwarmTemplate[]; maxParallel: number;
-  counts: { running: number; queued: number; waiting: number; done: number; failed: number };
+  counts: { running: number; queued: number; waiting: number; done: number; failed: number; cost?: number };
   started?: number;
 }
 export interface SwarmRun {
   id: string; ts: number; goal_id: string; goal: string; step: string; kind: 'agent' | 'judge'; agent: string; model: string;
   iteration: number; run: number; status: SwarmStatus; seconds: number; output_chars: number; score: number | null;
   feedback: string; error: string | null; output?: string;
+  tokens_in?: number | null; tokens_out?: number | null; cost?: number | null; cost_estimated?: number;
 }
 export interface SwarmModelStats { model: string; kind: 'agent' | 'judge'; runs: number; finished: number; failed: number;
-  avg_seconds: number; avg_score: number | null; avg_chars: number }
+  avg_seconds: number; avg_score: number | null; avg_chars: number; total_cost?: number | null; cost_estimated?: number }
 export interface SwarmGoalIn { title: string; description: string; prompt: string; resources: string[]; steps?: string[] }
 export interface SwarmStepIn { title: string; prompt: string; agent: string; kind: 'agent' | 'judge'; review: boolean }

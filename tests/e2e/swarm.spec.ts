@@ -76,6 +76,16 @@ test('a step can be added from a template or custom, edited, previewed and re-ru
   await sd.getByRole('button', { name: '👁 Preview the page' }).click();
   const frame = sd.frameLocator('iframe[title="Preview of Build Database Schema"]');
   await expect(frame.getByRole('heading', { name: 'Quiz for Build Database Schema' })).toBeVisible();
+  await sd.getByRole('button', { name: '⛶ Full screen' }).click();
+  const full = page.getByRole('dialog', { name: 'Full-screen preview of Build Database Schema' });
+  await expect(full.frameLocator('iframe').getByRole('heading', { name: 'Quiz for Build Database Schema' })).toBeVisible();
+  const box = await full.locator('iframe').boundingBox();
+  expect(box!.height).toBeGreaterThan(page.viewportSize()!.height - 120);         // fills the window
+  await full.getByRole('button', { name: 'Phone' }).click();
+  await expect(full.locator('iframe')).toHaveAttribute('style', /390px/);
+  await page.keyboard.press('Escape');                                            // closes the full screen only
+  await expect(full).toBeHidden();
+  await expect(sd).toBeVisible();
   await sd.getByLabel("Changes you'd like (optional)").fill('Add an index on topic');
   await sd.getByRole('button', { name: '▶ Run again with my changes' }).click();
   expect(state.swarm.lastRun).toEqual({ step: 'Build Database Schema', feedback: 'Add an index on topic' });
@@ -195,7 +205,7 @@ test('a running step has a Log button: what it is doing, tokens, and a warning w
   const st = state.swarm.goals[0].steps[1];                                   // Build UI
   const t = Date.now() / 1000;
   Object.assign(st, { status: 'running', startedAt: t - 900, output: '<!doctype html><h1>Quiz',
-    activity: { model: 'qwen3.6:35b-a3b (Local model (Ollama))', phase: 'writing', chars: 23, tokensIn: 10250, tokensOut: 6, rounds: 1, lastAt: t - 400 },
+    activity: { model: 'qwen3.6:35b-a3b (Local model (Ollama))', phase: 'writing', chars: 23, tokensIn: 10250, tokensOut: 6, rounds: 1, lastAt: t - 400, cost: 0, free: true },
     log: [{ t: t - 900, text: 'Started: agent using qwen3.6:35b-a3b' }, { t: t - 410, text: 'First words after 8m 10s: it has read the task and is writing' }] });
   state.swarm.ticks.set(st.id, 999);
   await page.goto('/swarm');
@@ -207,10 +217,39 @@ test('a running step has a Log button: what it is doing, tokens, and a warning w
   await expect(pop).toContainText('10,250 in · 6 out');
   await expect(pop).toContainText('First words after 8m 10s');
   await expect(pop).toContainText('Local model: no token costs');
+  await expect(pop).toContainText('Cost so farFree (local)');
   await expect(pop.getByRole('status')).toContainText('Nothing new for 6m');
   await expect(pop.locator('.sw-live__tail')).toContainText('<h1>Quiz');
   await pop.getByRole('button', { name: '■ Stop it' }).click();
   await expect(hl7.getByRole('button', { name: 'Build UI: Stopped' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(pop).toBeHidden();
+});
+
+test('every step shows its cost: real from OpenRouter, ≈ estimated otherwise; goals and the board add it up', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  const [research, ui] = state.swarm.goals[0].steps;
+  Object.assign(research, { status: 'done', runs: 1, output: 'Brief', log: [{ t: 1, text: 'Ended' }],
+    activity: { model: 'anthropic/claude-haiku-5.5 (OpenRouter)', cost: 0.0123, costEstimated: false, free: false, tokensIn: 2000, tokensOut: 400 } });
+  Object.assign(ui, { status: 'done', runs: 1, output: 'Page', log: [{ t: 1, text: 'Ended' }],
+    activity: { model: 'anthropic/claude-sonnet-5.5 (OpenRouter)', cost: 0.0457, costEstimated: true, free: false, tokensIn: 9000, tokensOut: 3000 } });
+  state.swarm.goals[0].spent = { cost: 0.058, estimated: true };
+  await page.goto('/swarm');
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await expect(hl7.getByRole('button', { name: 'Research: Done' })).toContainText('US$0.012');
+  await expect(hl7.getByRole('button', { name: 'Build UI: Done' })).toContainText('≈ US$0.046');
+  await expect(hl7).toContainText('≈ US$0.058 spent');
+  await hl7.getByRole('button', { name: 'Log of Build UI' }).click();
+  const pop = page.getByRole('dialog', { name: 'What Build UI is doing' });
+  await expect(pop).toContainText('Cost≈ US$0.046');
+  await expect(pop).toContainText('≈ is an estimate');
+  await page.keyboard.press('Escape');
+  await hl7.getByRole('button', { name: 'Preview and LLM as a judge: To do' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '▶ Run this step' }).click();
+  await expect(page.getByRole('dialog').getByRole('region', { name: 'Next iteration' })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await page.getByText('Run log — every run, for comparing models').click();
+  await expect(page.getByRole('table', { name: 'Runs' })).toContainText('2,400 / 310');
+  await expect(page.getByRole('table', { name: 'Runs' })).toContainText('≈ US$0.0081');
+  await expect(page.getByText(/Total:/)).toContainText('≈ US$0.0081');
 });

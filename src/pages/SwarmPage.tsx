@@ -100,6 +100,7 @@ function Board() {
           <li className={c.waiting ? 'is-waiting' : ''}><StatusIcon status="review" /> {c.waiting} waiting for you</li>
           <li><StatusIcon status="done" /> {c.done} done</li>
           {c.failed > 0 && <li><StatusIcon status="failed" /> {c.failed} failed</li>}
+          {(c.cost ?? 0) > 0 && <li title="All runs on the board so far">{money(c.cost)} spent</li>}
           <li className="sw-counts__max">Up to {board.maxParallel} at once</li>
         </ul>
         <div className="sw-bar__actions">
@@ -174,6 +175,7 @@ function Lane({ goal, board, act, onGoal, onStep }: {
             <span className="sw-meter" aria-hidden="true"><span style={{ width: `${goal.steps.length ? (100 * done) / goal.steps.length : 0}%` }} /></span>
             {done}/{goal.steps.length} done{(goal.iteration ?? 1) > 1 ? ` · iteration ${goal.iteration}` : ''}
             {goal.resources.length ? ` · ${goal.resources.length} link${goal.resources.length > 1 ? 's' : ''}` : ''}
+            {goal.spent?.cost != null && <span className="sw-goal__spent" title="All runs of this goal so far">{money(goal.spent.cost, goal.spent.estimated)} spent</span>}
           </span>
           {goal.auto && !running && goal.steps.some((x) => x.status === 'review' || x.status === 'approval') && (
             <span className="sw-goal__paused">✋ Paused: waiting for you</span>
@@ -198,6 +200,7 @@ function Lane({ goal, board, act, onGoal, onStep }: {
               {s.status === 'running' && <span className="sw-card__now">{nowText(s)}</span>}
               {s.status === 'approval' && <span className="sw-card__now">The agent asks for your OK</span>}
               {s.verdict && <span className="sw-card__now">Judge: {s.verdict.score}/5</span>}
+              {s.activity && <span className="sw-card__cost" title="Cost of the latest run (≈ = estimate)">{money(s.activity.cost, s.activity.costEstimated, s.activity.free)}</span>}
               <span className="sw-card__foot">
                 <span className="sw-card__who">
                   <img src={avatarFor(config.avatar, s.agent || undefined).posterUrl} alt="" />
@@ -333,6 +336,7 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
   });
   const [feedback, setFeedback] = useState('');
   const [preview, setPreview] = useState(false);
+  const [full, setFull] = useState(false);
   const base = step ? `/goals/${goal.id}/steps/${step.id}` : '';
   const busy = !!step && BUSY.includes(step.status);
   const changed = !step || (['title', 'prompt', 'agent', 'kind', 'review'] as const).some((k) => form[k] !== step[k]);
@@ -380,11 +384,13 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
               {html && (
                 <div className="sw-preview-bar">
                   <button type="button" className="sw-btn" aria-pressed={preview} onClick={() => setPreview((v) => !v)}>{preview ? 'Show the text' : '👁 Preview the page'}</button>
+                  <button type="button" className="sw-btn" onClick={() => setFull(true)}>⛶ Full screen</button>
                 </div>
               )}
               {preview && html
                 ? <iframe className="sw-preview" title={`Preview of ${step.title}`} sandbox="allow-scripts" srcDoc={html} />
                 : <pre className="sw-output">{step.output}</pre>}
+              {full && html && <FullPreview html={html} title={step.title} onClose={() => setFull(false)} />}
             </>
           )}
         </section>
@@ -526,7 +532,7 @@ const ago = (ts: number) => new Date(ts * 1000).toLocaleString(undefined, { day:
 function RunLog({ board }: { board: SwarmBoard }) {
   const [open, setOpen] = useState(false);
   const [goal, setGoal] = useState('');
-  const [data, setData] = useState<{ runs: SwarmRun[]; models: SwarmModelStats[] } | null>(null);
+  const [data, setData] = useState<{ runs: SwarmRun[]; models: SwarmModelStats[]; totalCost?: number | null; totalEstimated?: boolean } | null>(null);
   const [view, setView] = useState<SwarmRun | null>(null);
   const [error, setError] = useState('');
   const c = board.counts;
@@ -548,14 +554,16 @@ function RunLog({ board }: { board: SwarmBoard }) {
         </label>
         {error && <p className="sw-error">{error}</p>}
         {data && data.runs.length === 0 && <p className="sw-note">No runs yet.</p>}
+        {data?.totalCost != null && <p className="sw-note">Total: <b>{money(data.totalCost, data.totalEstimated)}</b>{data.totalEstimated ? ' (partly estimated)' : ''}</p>}
         {data && data.models.length > 0 && (
           <div className="sw-table-wrap">
             <table className="sw-table" aria-label="How each model did">
-              <thead><tr><th>Model</th><th>Used for</th><th>Runs</th><th>Finished</th><th>Failed</th><th>Avg time</th><th>Avg judge score</th><th>Avg length</th></tr></thead>
+              <thead><tr><th>Model</th><th>Used for</th><th>Runs</th><th>Finished</th><th>Failed</th><th>Avg time</th><th>Avg judge score</th><th>Avg length</th><th>Cost</th></tr></thead>
               <tbody>{data.models.map((m) => (
                 <tr key={m.model + m.kind}><td>{m.model}</td><td>{m.kind === 'judge' ? 'Judging' : 'Doing steps'}</td><td>{m.runs}</td>
                   <td>{m.runs ? Math.round((100 * m.finished) / m.runs) : 0}%</td><td>{m.failed}</td><td>{m.avg_seconds}s</td>
-                  <td>{m.avg_score ?? '—'}</td><td>{m.avg_chars.toLocaleString()} chars</td></tr>
+                  <td>{m.avg_score ?? '—'}</td><td>{m.avg_chars.toLocaleString()} chars</td>
+                  <td>{m.total_cost != null ? money(m.total_cost, !!m.cost_estimated) : '—'}</td></tr>
               ))}</tbody>
             </table>
           </div>
@@ -563,10 +571,12 @@ function RunLog({ board }: { board: SwarmBoard }) {
         {data && data.runs.length > 0 && (
           <div className="sw-table-wrap">
             <table className="sw-table" aria-label="Runs">
-              <thead><tr><th>When</th><th>Goal</th><th>Step</th><th>Agent · model</th><th>Iteration</th><th>Result</th><th>Time</th><th>Score</th><th /></tr></thead>
+              <thead><tr><th>When</th><th>Goal</th><th>Step</th><th>Agent · model</th><th>Iteration</th><th>Result</th><th>Time</th><th>Tokens in / out</th><th>Cost</th><th>Score</th><th /></tr></thead>
               <tbody>{data.runs.map((r) => (
                 <tr key={r.id}><td>{ago(r.ts)}</td><td>{r.goal}</td><td>{r.step}</td><td>{r.agent} · {r.model}</td><td>{r.iteration}</td>
                   <td><span className={`sw-lozenge is-${r.status}`}>{LABEL[r.status] ?? r.status}</span></td><td>{r.seconds}s</td>
+                  <td>{r.tokens_in != null ? `${r.tokens_in.toLocaleString()} / ${(r.tokens_out ?? 0).toLocaleString()}` : '—'}</td>
+                  <td>{r.cost != null ? money(r.cost, !!r.cost_estimated) : '—'}</td>
                   <td>{r.score ?? '—'}</td>
                   <td><button type="button" className="sw-btn sw-btn--quiet" onClick={() => api.swarmRun(r.id).then(setView)}>View</button></td></tr>
               ))}</tbody>
@@ -576,7 +586,8 @@ function RunLog({ board }: { board: SwarmBoard }) {
       </div>
       {view && (
         <Dialog wide title={`${view.step} · run ${view.run}`} onClose={() => setView(null)}>
-          <p className="sw-note">{view.goal} · iteration {view.iteration} · {view.agent} · {view.model} · {view.seconds}s · {LABEL[view.status] ?? view.status}</p>
+          <p className="sw-note">{view.goal} · iteration {view.iteration} · {view.agent} · {view.model} · {view.seconds}s · {LABEL[view.status] ?? view.status}
+            {view.cost != null ? ` · ${money(view.cost, !!view.cost_estimated)}` : ''}</p>
           {view.feedback && <><h3>Feedback it was given</h3><pre className="sw-output">{view.feedback}</pre></>}
           {view.error && <p className="sw-error">{view.error}</p>}
           <h3>Result</h3>
@@ -602,6 +613,13 @@ const dur = (sec: number) => {
   const s = Math.max(0, Math.round(sec));
   return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
 };
+/** US$ with enough digits for small amounts; ≈ when it's an estimate (tokens × list price). */
+export function money(cost: number | null | undefined, estimated = false, free = false): string {
+  if (free) return 'Free (local)';
+  if (cost === null || cost === undefined) return 'Cost unknown';
+  const v = cost === 0 ? '0.00' : cost < 0.01 ? cost.toFixed(4) : cost < 1 ? cost.toFixed(3) : cost.toFixed(2);
+  return `${estimated ? '≈ ' : ''}US$${v}`;
+}
 const kchars = (n = 0) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 /** No news from the model for this long while it writes or uses a tool looks stuck. Reading a long task on a local
  * model is quiet by nature, so it gets longer. */
@@ -638,7 +656,8 @@ export function LiveLog({ step, onStop, tail: showTail = true }: { step: SwarmSt
         {a.model && <div><dt>Model</dt><dd>{a.model}</dd></div>}
         {live && a.lastAt && <div><dt>Last activity</dt><dd>{dur(now - a.lastAt)} ago</dd></div>}
         <div><dt>Written so far</dt><dd>{(a.chars ?? step.output.length).toLocaleString()} characters (≈{Math.round((a.chars ?? step.output.length) / 4).toLocaleString()} tokens)</dd></div>
-        {(a.tokensIn ?? 0) > 0 && <div><dt>Tokens used</dt><dd>{a.tokensIn!.toLocaleString()} in · {(a.tokensOut ?? 0).toLocaleString()} out{a.rounds ? ` · ${a.rounds} round${a.rounds > 1 ? 's' : ''}` : ''}</dd></div>}
+        <div><dt>Cost{live ? ' so far' : ''}</dt><dd>{money(a.cost, a.costEstimated, a.free)}</dd></div>
+        {(a.tokensIn ?? 0) > 0 && <div><dt>Tokens used{a.tokensEstimated ? ' (≈)' : ''}</dt><dd>{a.tokensIn!.toLocaleString()} in · {(a.tokensOut ?? 0).toLocaleString()} out{a.rounds ? ` · ${a.rounds} round${a.rounds > 1 ? 's' : ''}` : ''}</dd></div>}
       </dl>
       {quiet !== null && (
         <p className="sw-live__warn" role="status">
@@ -646,7 +665,10 @@ export function LiveLog({ step, onStop, tail: showTail = true }: { step: SwarmSt
           {onStop && <> <button type="button" className="sw-btn" onClick={onStop}>■ Stop it</button></>}
         </p>
       )}
-      {a.model && /ollama|qwen|llama|gemma|local/i.test(a.model) && <p className="sw-note">Local model: no token costs, but long tasks are slow.</p>}
+      {a.free ? <p className="sw-note">Local model: no token costs, but long tasks are slow.</p>
+        : a.cost === null ? <p className="sw-note">No price is known for this model, so its cost can't be estimated (add it to PRICES in agent-api's llm.py).</p>
+        : a.costEstimated ? <p className="sw-note">≈ is an estimate: tokens × the model's list price{live ? ', plus about 4 characters a token for what it is writing now' : ''}.</p>
+        : <p className="sw-note">The cost reported by OpenRouter.</p>}
       <ol className="sw-live__log">
         {(step.log ?? []).map((l, n) => (
           <li key={n}><time>{new Date(l.t * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time> {l.text}</li>
@@ -693,5 +715,43 @@ function LogButton({ step, onStop }: { step: SwarmStep; onStop: () => void }) {
         </div>
       )}
     </>
+  );
+}
+
+const SIZES = { Desktop: '100%', Tablet: '820px', Phone: '390px' } as const;
+
+/** The built page over the whole window, still sandboxed (its scripts can't reach this site or your sign-in). */
+function FullPreview({ html, title, onClose }: { html: string; title: string; onClose: () => void }) {
+  const [size, setSize] = useState<keyof typeof SIZES>('Desktop');
+  const [key, setKey] = useState(0);
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus();
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopImmediatePropagation();          // close only the full screen, not the step under it
+      onClose();
+    };
+    window.addEventListener('keydown', esc, true);
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', esc, true); document.body.style.overflow = ''; };
+  }, [onClose]);
+  return (
+    <div className="sw-full" role="dialog" aria-modal="true" aria-label={`Full-screen preview of ${title}`}>
+      <div className="sw-full__bar">
+        <b className="sw-full__title">{title} · preview</b>
+        <div className="sw-full__sizes" role="group" aria-label="Screen size">
+          {(Object.keys(SIZES) as (keyof typeof SIZES)[]).map((k) => (
+            <button key={k} type="button" className="sw-btn" aria-pressed={size === k} onClick={() => setSize(k)}>{k}</button>
+          ))}
+        </div>
+        <button type="button" className="sw-btn" onClick={() => setKey((n) => n + 1)}>↻ Reload</button>
+        <button type="button" ref={close} className="sw-btn sw-btn--primary" onClick={onClose}>Close (Esc)</button>
+      </div>
+      <div className="sw-full__stage">
+        <iframe key={key} title={`Full-screen preview of ${title}`} sandbox="allow-scripts allow-forms allow-modals"
+                srcDoc={html} style={{ width: SIZES[size] }} />
+      </div>
+    </div>
   );
 }

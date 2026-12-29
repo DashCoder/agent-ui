@@ -584,3 +584,15 @@
 .sw-live__tail { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 160px; overflow-y: auto;
   background: #172b4d; color: #e9f2ff; border-radius: 8px; padding: 8px 10px; }
 .sw-runlog summary { cursor: pointer; font-weight: 700; font-size: 13px; color: #44546f; margin: 6px 0; }
+
+/* Swarm: full-screen preview of a built page */
+.sw-preview-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.sw-full { position: fixed; inset: 0; z-index: 80; display: grid; grid-template-rows: auto 1fr; background: #1d2125; color-scheme: light; }
+.sw-full__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: #22272b; color: #dee4ea; }
+.sw-full__title { margin-right: auto; font-size: 14px; }
+.sw-full__sizes { display: flex; gap: 4px; }
+.sw-full__sizes .sw-btn[aria-pressed='true'] { background: #0c66e4; border-color: #0c66e4; color: #fff; }
+.sw-full__stage { display: grid; justify-items: center; overflow: auto; padding: 0; }
+.sw-full__stage iframe { height: 100%; max-width: 100%; border: 0; background: #fff; transition: width .2s; }
+.sw-card__cost { font-size: 12px; font-weight: 700; color: #216e4e; font-variant-numeric: tabular-nums; }
+.sw-goal__spent { color: #216e4e; font-weight: 700; }

@@ -65,7 +65,8 @@ function view(s: Swarm) {
       s.runs.unshift({ id: `run${s.runs.length + 1}`, ts: 1798550000 + s.runs.length * 60, goal_id: g.id, goal: g.title, step: st.title,
         kind: st.kind, agent: st.kind === 'judge' ? 'LLM judge' : 'Builder', model: st.kind === 'judge' ? 'claude-sonnet' : 'qwen3.6',
         iteration: g.iteration, run: st.runs, status: st.status, seconds: 12, output_chars: st.output.length,
-        score: st.verdict?.score ?? null, feedback: st.feedback, error: null, output: st.output });
+        score: st.verdict?.score ?? null, feedback: st.feedback, error: null, output: st.output,
+        tokens_in: 2400, tokens_out: 310, cost: st.kind === 'judge' ? 0.0081 : 0, cost_estimated: st.kind === 'judge' ? 1 : 0 });
     }
   }
   const goals = [...s.goals].sort((a, b) => a.order - b.order);
@@ -86,7 +87,7 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
   const run = (x: any) => {
     const t = Date.now() / 1000;
     Object.assign(x, { status: 'running', output: '', progress: ['Reading the goal…'], verdict: null, runs: x.runs + 1, startedAt: t,
-      activity: { model: 'qwen3.6:35b-a3b (Local model (Ollama))', phase: 'reading', chars: 0, lastAt: t, rounds: 1 },
+      activity: { model: 'qwen3.6:35b-a3b (Local model (Ollama))', phase: 'reading', chars: 0, lastAt: t, rounds: 1, cost: 0, free: true },
       log: [{ t, text: 'Started: agent using qwen3.6:35b-a3b' }, { t, text: 'Round 1: the model reads 41,000 characters (≈10,250 tokens)' }] });
     s.ticks.set(x.id, 1);
   };
@@ -100,8 +101,9 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
       const k = r.model + r.kind; acc[k] ??= { model: r.model, kind: r.kind, runs: 0, finished: 0, failed: 0, avg_seconds: 12, avg_score: null, avg_chars: 50, scores: [] };
       acc[k].runs++; if (['done', 'review'].includes(r.status)) acc[k].finished++; if (r.score) acc[k].scores.push(r.score);
       acc[k].avg_score = acc[k].scores.length ? acc[k].scores.reduce((a: number, b: number) => a + b, 0) / acc[k].scores.length : null;
+      acc[k].total_cost = (acc[k].total_cost ?? 0) + (r.cost ?? 0); acc[k].cost_estimated = r.cost_estimated;
       return acc; }, {})).map(({ scores, ...m }: any) => m);
-    return [200, { runs: s.runs.map(({ output, ...r }) => r), models }];
+    return [200, { runs: s.runs.map(({ output, ...r }) => r), models, totalCost: s.runs.reduce((a, r) => a + (r.cost ?? 0), 0), totalEstimated: s.runs.some((r) => r.cost_estimated) }];
   }
   if (rest === '/run-all') {
     let started = 0;
