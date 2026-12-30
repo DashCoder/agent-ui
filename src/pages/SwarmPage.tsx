@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
-import type { SwarmBoard, SwarmCode, SwarmGoal, SwarmGoalIn, SwarmModelStats, SwarmRun, SwarmStatus, SwarmStep, SwarmStepIn } from '../api/types';
+import type { SwarmBoard, SwarmCode, SwarmGoal, SwarmPreset, SwarmSettings, SwarmGoalIn, SwarmModelStats, SwarmRun, SwarmStatus, SwarmStep, SwarmStepIn } from '../api/types';
 import { useSiteConfig } from '../hooks/useSiteConfig';
 import { avatarFor } from '../lib/avatar';
 
@@ -68,6 +68,7 @@ function Board() {
   const [board, setBoard] = useState<SwarmBoard | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Open | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const timer = useRef<number>();
 
   const load = useCallback(async () => {
@@ -108,6 +109,8 @@ function Board() {
           <button type="button" className="sw-btn sw-btn--primary" onClick={() => setOpen({ kind: 'goal', id: null })}>+ New goal</button>
         </div>
       </div>
+      {board.settings && <SettingsBar s={board.settings} onOpen={() => setSettingsOpen(true)} />}
+      {settingsOpen && board.settings && <SettingsDialog s={board.settings} act={act} onClose={() => setSettingsOpen(false)} />}
       {error && <p className="sw-error" role="alert">{error}</p>}
 
       <div className="sw-lanes">
@@ -144,6 +147,7 @@ function Board() {
 
       {open?.kind === 'goal' && (
         <GoalDialog goal={open.id ? g : undefined} templates={board.templates.map((t) => t.title)} github={board.github}
+                    settings={board.settings} act={act}
                     onClose={() => setOpen(null)} onSave={async (body) => {
                       if (await act(() => (open.id ? api.swarmEditGoal(open.id, body) : api.swarmAddGoal(body)))) setOpen(null);
                     }} />
@@ -188,6 +192,7 @@ function Lane({ goal, board, act, onGoal, onStep }: {
             <span className="sw-goal__paused">✋ Paused: waiting for you</span>
           )}
         </button>
+        {board.settings && <ModelPick goal={goal} s={board.settings} act={act} onOther={onGoal} />}
         <div className="sw-goal__actions">
           {running || goal.auto
             ? <button type="button" className="sw-btn" onClick={() => act(() => api.swarmPost(`/goals/${goal.id}/stop`))}>■ Stop</button>
@@ -273,9 +278,11 @@ function Dialog({ title, onClose, children, wide }: { title: ReactNode; onClose:
   );
 }
 
-function GoalDialog({ goal, templates, github, onClose, onSave }: {
-  goal?: SwarmGoal; templates: string[]; github?: SwarmBoard['github']; onClose: () => void; onSave: (g: SwarmGoalIn) => Promise<void>;
+function GoalDialog({ goal, templates, github, settings, act, onClose, onSave }: {
+  goal?: SwarmGoal; templates: string[]; github?: SwarmBoard['github']; settings?: SwarmSettings; onClose: () => void;
+  act?: (fn: () => Promise<SwarmBoard>) => Promise<boolean>; onSave: (g: SwarmGoalIn) => Promise<void>;
 }) {
+  const [model, setModel] = useState<{ provider: '' | 'ollama' | 'openrouter'; model: string }>(goal?.model ?? { provider: '', model: '' });
   const [title, setTitle] = useState(goal?.title ?? '');
   const [description, setDescription] = useState(goal?.description ?? '');
   const [prompt, setPrompt] = useState(goal?.prompt ?? '');
@@ -299,9 +306,21 @@ function GoalDialog({ goal, templates, github, onClose, onSave }: {
     <Dialog title={goal ? 'Main goal' : 'New goal'} onClose={onClose} wide>
       <form className="sw-form" onSubmit={(e) => {
         e.preventDefault();
-        void onSave({ title, description, prompt, resources: links(), code, ...(goal ? {} : { steps }) });
+        void onSave({ title, description, prompt, resources: links(), code, model, ...(goal ? {} : { steps }) });
       }}>
         <label>Label<input value={title} onChange={(e) => { setTitle(e.target.value); if (!codeEdited) setCode(defaultCode(e.target.value)); }} required maxLength={120} placeholder="e.g. HL7 v2 Practise quiz" /></label>
+        {settings && (
+          <fieldset className="sw-code" aria-label="Model and key">
+            <legend>Model and key for this goal</legend>
+            {settings.canChooseModel ? (
+              <>
+                <ModelFields value={model} onChange={setModel} s={settings} defaultLabel={`Board default (${defaultModelLabel(settings)})`} />
+                {settings.mode === 'hermes' && <p className="sw-note">{HERMES_NOTE}</p>}
+              </>
+            ) : <p className="sw-note">Agents run through Hermes, which uses its own model (change it on Model &amp; tools).</p>}
+            {goal ? <KeyField goal={goal} act={act!} /> : <p className="sw-note">Uses the board's OpenRouter key. After adding the goal you can give it its own.</p>}
+          </fieldset>
+        )}
         <label>Description<textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Who it's for and why, in a sentence or two" /></label>
         <label>Prompt
           <textarea rows={7} aria-label="Prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -494,6 +513,20 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
         </div>
       )}
 
+      {step && step.kind === 'agent' && !busy && board.settings?.canChooseModel && !(board.settings.mode === 'hermes' && isShip(step)) && (
+        <div className="sw-runwith" role="group" aria-label="Run with a model">
+          <span>Run with:</span>
+          {board.settings.presets.map((p) => (
+            <button key={p.id} type="button" className={`sw-btn ${sameModel(goal, p) ? 'is-on' : ''}`} disabled={!p.ready || changed}
+                    title={p.ready ? `${p.note} — ${p.model}` : 'Add an OpenRouter key first (⚙ Board settings)'}
+                    onClick={async () => {
+                      if (await act(() => api.swarmEditGoal(goal.id, goalBody(goal, { model: { provider: p.provider, model: p.model } }))))
+                        await act(() => api.swarmPost(`${base}/run`, { feedback }));
+                    }} aria-label={`Run with ${p.label}`}>▶ {p.short ?? p.label}</button>
+          ))}
+          <span className="sw-note">Sets this goal's model, then runs the step. Compare the results in the Run log.</span>
+        </div>
+      )}
       <div className="sw-runbar">
         {step && (busy
           ? <button type="button" className="sw-btn" onClick={() => act(() => api.swarmPost(`${base}/stop`))}>■ Stop</button>
@@ -622,6 +655,7 @@ function RunLog({ board }: { board: SwarmBoard }) {
   const [goal, setGoal] = useState('');
   const [data, setData] = useState<{ runs: SwarmRun[]; models: SwarmModelStats[]; totalCost?: number | null; totalEstimated?: boolean } | null>(null);
   const [view, setView] = useState<SwarmRun | null>(null);
+  const [peek, setPeek] = useState(false);
   const [error, setError] = useState('');
   const c = board.counts;
   const key = `${c.running}-${c.queued}-${c.done}-${c.failed}-${c.waiting}`;
@@ -679,8 +713,14 @@ function RunLog({ board }: { board: SwarmBoard }) {
           {view.feedback && <><h3>Feedback it was given</h3><pre className="sw-output">{view.feedback}</pre></>}
           {view.error && <p className="sw-error">{view.error}</p>}
           <h3>Result</h3>
+          {view.output && htmlPreview(view.output) && (
+            <div className="sw-preview-bar"><button type="button" className="sw-btn" onClick={() => setPeek(true)}>👁 Preview this run's page</button></div>
+          )}
           <pre className="sw-output">{view.output || '(nothing)'}</pre>
         </Dialog>
+      )}
+      {view && peek && view.output && (
+        <FullPreview html={htmlPreview(view.output)!} title={`${view.step} · run ${view.run} · ${view.model}`} onClose={() => setPeek(false)} />
       )}
     </details>
   );
@@ -989,5 +1029,173 @@ function FixPanel({ fix, onDone }: { fix: FixCtx; onDone: () => void }) {
       </button>
       <p className="sw-note">“{target.title}” runs again with your description (and its earlier work). This counts as a new iteration in the run log.</p>
     </aside>
+  );
+}
+
+/** What PUT /goals/{id} needs, with some fields changed. */
+export function goalBody(g: SwarmGoal, patch: Partial<SwarmGoalIn> = {}): SwarmGoalIn {
+  return { title: g.title, description: g.description, prompt: g.prompt, resources: g.resources, code: g.code,
+           model: g.model ?? { provider: '', model: '' }, ...patch };
+}
+const HERMES_NOTE = 'With Hermes, the chosen model does the build steps (research, build, review). Commit and Deploy always run on Hermes, because they need its terminal and git.';
+const sameModel = (g: SwarmGoal, p: SwarmPreset) => g.model?.provider === p.provider && g.model?.model === p.model;
+const where = (provider: string) => (provider === 'ollama' ? 'local' : provider === 'openrouter' ? 'OpenRouter' : provider);
+function defaultModelLabel(s: SwarmSettings): string {
+  if (s.provider && s.model) return `${s.model} (${where(s.provider)})`;
+  return s.chatModel ? `${s.chatModel.replace(/ \(.*\)$/, '')} — Chat's model` : "Hermes' own model";
+}
+function keyText(s: SwarmSettings): string {
+  return s.key.source === 'board' ? `The board's own key ${s.key.hint}` : s.key.source === 'server' ? `The server's key ${s.key.hint}` : 'None yet: add one to use cloud models';
+}
+
+/** Always visible at the top: the board's default model, OpenRouter key and GitHub account. */
+function SettingsBar({ s, onOpen }: { s: SwarmSettings; onOpen: () => void }) {
+  return (
+    <section className="sw-setbar" aria-label="Board settings">
+      <span><b>Model</b> {s.canChooseModel ? defaultModelLabel(s) : "Hermes' own model"}</span>
+      <span className={s.key.source === 'none' ? 'is-warn' : ''}><b>OpenRouter key</b> {keyText(s)}</span>
+      <span><b>GitHub</b> {s.owner || "the agent's own account"}{s.agent ? ` · pushes as ${s.agent}` : ''}</span>
+      <button type="button" className="sw-btn" onClick={onOpen}>⚙ Change</button>
+    </section>
+  );
+}
+
+function ModelFields({ value, onChange, s, defaultLabel }: {
+  value: { provider: '' | 'ollama' | 'openrouter'; model: string }; s: SwarmSettings; defaultLabel: string;
+  onChange: (v: { provider: '' | 'ollama' | 'openrouter'; model: string }) => void;
+}) {
+  const preset = s.presets.find((p) => p.provider === value.provider && p.model === value.model);
+  const pick = value.provider === '' ? 'default' : preset ? preset.id : 'other';
+  return (
+    <div className="sw-modelfields">
+      <label>Model
+        <select aria-label="Model" value={pick} onChange={(e) => {
+          const v = e.target.value;
+          const p = s.presets.find((x) => x.id === v);
+          onChange(v === 'default' ? { provider: '', model: '' } : p ? { provider: p.provider, model: p.model }
+            : { provider: value.provider || 'openrouter', model: preset ? '' : value.model });
+        }}>
+          <option value="default">{defaultLabel}</option>
+          {s.presets.map((p) => <option key={p.id} value={p.id} disabled={!p.ready}>{p.label} — {p.model}{p.ready ? '' : ' (needs an OpenRouter key)'}</option>)}
+          <option value="other">Other model…</option>
+        </select>
+      </label>
+      {pick === 'other' && (
+        <div className="sw-form__row">
+          <label>Runs on
+            <select value={value.provider} onChange={(e) => onChange({ ...value, provider: e.target.value as 'ollama' | 'openrouter' })}>
+              <option value="openrouter">OpenRouter</option><option value="ollama">This machine (Ollama)</option>
+            </select>
+          </label>
+          <label>Model name
+            <input list={`sw-models-${value.provider}`} value={value.model} onChange={(e) => onChange({ ...value, model: e.target.value.trim() })}
+                   placeholder={value.provider === 'ollama' ? 'qwen3:14b' : 'provider/model'} required />
+            <datalist id={`sw-models-${value.provider}`}>{(s.suggestions[value.provider as 'ollama' | 'openrouter'] ?? []).map((m) => <option key={m} value={m} />)}</datalist>
+          </label>
+        </div>
+      )}
+      {preset && <p className="sw-note">{preset.note}.</p>}
+    </div>
+  );
+}
+
+/** A goal's own OpenRouter key (e.g. a client's), or the board's. Never shown again after saving. */
+function KeyField({ goal, act }: { goal: SwarmGoal; act: (fn: () => Promise<SwarmBoard>) => Promise<boolean> }) {
+  const [key, setKey] = useState('');
+  const own = goal.uses?.key === 'goal';
+  return (
+    <div className="sw-keyfield">
+      <label>OpenRouter key for this goal
+        <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value.trim())}
+               placeholder={own ? `Its own key ${goal.uses?.keyHint} — type a new one to replace it` : "Uses the board's key — or paste this goal's own (sk-or-…)"} />
+      </label>
+      <div className="sw-form__acts">
+        <button type="button" className="sw-btn" disabled={!key} onClick={async () => { if (await act(() => api.swarmKey(key, goal.id))) setKey(''); }}>Save key</button>
+        {own && <button type="button" className="sw-btn sw-btn--quiet" onClick={() => act(() => api.swarmKey('', goal.id))}>Use the board's key instead</button>}
+      </div>
+      <p className="sw-note">Useful to bill a client's work to their own key. It's checked with OpenRouter, stored encrypted and never shown again.</p>
+    </div>
+  );
+}
+
+/** On the goal tile: one click to switch between the suggested models (then run or re-run to compare). */
+function ModelPick({ goal, s, act, onOther }: { goal: SwarmGoal; s: SwarmSettings; onOther: () => void;
+  act: (fn: () => Promise<SwarmBoard>) => Promise<boolean> }) {
+  if (!s.canChooseModel) return <div className="sw-modelpick"><span className="sw-note">Model: Hermes' own</span></div>;
+  const own = !!goal.model?.provider;
+  const custom = own && !s.presets.some((p) => sameModel(goal, p));
+  const set = (m: { provider: '' | 'ollama' | 'openrouter'; model: string }) => act(() => api.swarmEditGoal(goal.id, goalBody(goal, { model: m })));
+  return (
+    <div className="sw-modelpick" role="group" aria-label={`Model for ${goal.title}`} title={s.mode === 'hermes' ? HERMES_NOTE : undefined}>
+      <span className="sw-modelpick__label">Model</span>
+      <button type="button" className={`sw-chip ${!own ? 'is-on' : ''}`} aria-pressed={!own} title={defaultModelLabel(s)}
+              onClick={() => own && set({ provider: '', model: '' })}>Default</button>
+      {s.presets.map((p) => (
+        <button key={p.id} type="button" className={`sw-chip ${sameModel(goal, p) ? 'is-on' : ''}`} aria-pressed={sameModel(goal, p)}
+                disabled={!p.ready} title={p.ready ? `${p.note} — ${p.model}` : 'Add an OpenRouter key first (⚙ Change, above)'}
+                aria-label={p.label} onClick={() => set({ provider: p.provider, model: p.model })}>{p.short ?? p.label}</button>
+      ))}
+      <button type="button" className={`sw-chip ${custom ? 'is-on' : ''}`} aria-pressed={custom} onClick={onOther}
+              title="Pick any model (Main goal → Model and key)">{custom ? goal.model!.model : 'Other…'}</button>
+      {goal.uses?.key === 'goal' && <span className="sw-chip sw-chip--key" title="This goal uses its own OpenRouter key">🔑 own key {goal.uses.keyHint}</span>}
+    </div>
+  );
+}
+
+/** ⚙ Board settings: the default model, the board's OpenRouter key, and the GitHub account builds go to. */
+function SettingsDialog({ s, act, onClose }: { s: SwarmSettings; onClose: () => void;
+  act: (fn: () => Promise<SwarmBoard>) => Promise<boolean> }) {
+  const [model, setModel] = useState({ provider: s.provider, model: s.model });
+  const [owner, setOwner] = useState(s.owner);
+  const [agent, setAgent] = useState(s.agent);
+  const [key, setKey] = useState('');
+  const [saved, setSaved] = useState('');
+  return (
+    <Dialog title="Board settings" onClose={onClose} wide>
+      <form className="sw-form" onSubmit={async (e) => {
+        e.preventDefault();
+        if (await act(() => api.swarmSettings({ ...model, owner, agent }))) onClose();
+      }}>
+        <fieldset className="sw-code">
+          <legend>Default model for every goal</legend>
+          {s.canChooseModel
+            ? <ModelFields value={model} onChange={setModel} s={s} defaultLabel={s.chatModel ? `Chat's model (${s.chatModel})` : "Chat's model"} />
+            : <p className="sw-note">Agents run through Hermes, which uses its own model (change it on Model &amp; tools).</p>}
+          <p className="sw-note">A goal can pick its own model on its tile. The judge always uses the Eval judge model (Model &amp; tools).</p>
+          {s.mode === 'hermes' && <p className="sw-note">{HERMES_NOTE}</p>}
+        </fieldset>
+        <fieldset className="sw-code">
+          <legend>OpenRouter key</legend>
+          <p className="sw-plan">Now: <b>{keyText(s)}</b></p>
+          <label>New key for the Swarm board
+            <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value.trim())} placeholder="sk-or-v1-…" />
+          </label>
+          <div className="sw-form__acts">
+            <button type="button" className="sw-btn" disabled={!key} onClick={async () => {
+              if (await act(() => api.swarmKey(key))) { setKey(''); setSaved('✓ Key checked with OpenRouter and saved.'); }
+            }}>Check and save key</button>
+            {s.key.source === 'board' && <button type="button" className="sw-btn sw-btn--quiet" onClick={() => act(() => api.swarmKey(''))}>Use the server's key instead</button>}
+            {saved && <span className="sw-note" role="status">{saved}</span>}
+          </div>
+          <p className="sw-note">Used only by this board (no restart). Get one at openrouter.ai → Keys, and set a monthly limit on it. The server-wide key is under Settings &amp; keys.</p>
+        </fieldset>
+        <fieldset className="sw-code">
+          <legend>GitHub</legend>
+          <div className="sw-form__row">
+            <label>Account or organisation for new repositories
+              <input value={owner} onChange={(e) => setOwner(e.target.value.trim())} placeholder="the agent's own account" pattern="[A-Za-z0-9_.\-]*" />
+            </label>
+            <label>The agent's GitHub account
+              <input value={agent} onChange={(e) => setAgent(e.target.value.trim())} placeholder="e.g. my-agent-bot" pattern="[A-Za-z0-9_.\-]*" />
+            </label>
+          </div>
+          <p className="sw-note">Each goal's repository and branch are set under its Main goal → Where the code goes.</p>
+        </fieldset>
+        <div className="sw-form__acts">
+          <button type="submit" className="sw-btn sw-btn--primary">Save</button>
+          <button type="button" className="sw-btn sw-btn--quiet" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

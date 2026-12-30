@@ -199,6 +199,10 @@ export const api = {
     request<SwarmBoard>(`/api/admin/swarm/goals/${goal}/steps/${id}`, { method: 'PUT', body: json(st) }),
   swarmRemoveStep: (goal: string, id: string) =>
     request<SwarmBoard>(`/api/admin/swarm/goals/${goal}/steps/${id}`, { method: 'DELETE' }),
+  swarmSettings: (s: { provider: string; model: string; owner: string; agent: string }) =>
+    request<SwarmBoard>('/api/admin/swarm/settings', { method: 'PUT', body: json(s) }),
+  swarmKey: (key: string, goal?: string) =>
+    request<SwarmBoard>('/api/admin/swarm/key', { method: 'PUT', body: json({ key, goal }) }),
   swarmRuns: (goal = '') =>
     request<{ runs: SwarmRun[]; models: SwarmModelStats[]; totalCost?: number | null; totalEstimated?: boolean }>(`/api/admin/swarm/runs?goal=${encodeURIComponent(goal)}`),
   swarmRun: (id: string) => request<SwarmRun>(`/api/admin/swarm/runs/${encodeURIComponent(id)}`),

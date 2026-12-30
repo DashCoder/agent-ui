@@ -122,7 +122,7 @@ test('goals: edit with the prompt helper, add a new one, archive and bring back 
   await dlg.getByRole('button', { name: 'Use this prompt' }).click();
   await expect(dlg.getByLabel('Prompt', { exact: true })).toHaveValue(/20 questions, with explanations/);
   await dlg.getByLabel(/Linked resources/).fill('https://hl7.org\n');
-  await dlg.getByRole('button', { name: 'Save' }).click();
+  await dlg.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dlg).toBeHidden();
   await expect(page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' })).toContainText('1 link');
 
@@ -399,4 +399,66 @@ test('from any preview you can describe an issue, pick who fixes it, and stop or
   await full2.getByLabel('Describe the problem you see').fill('Comma shows as “omma (,)”');
   await full2.getByRole('button', { name: '▶ Fix it' }).click();
   await expect.poll(() => state.swarm.lastFix).toEqual({ step: 'Build UI', feedback: 'Comma shows as “omma (,)”' });
+});
+
+test('model, OpenRouter key and GitHub are visible from the start and easy to change', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  const bar = page.getByRole('region', { name: 'Board settings' });
+  await expect(bar).toContainText("Model qwen3.6:35b-a3b — Chat's model");
+  await expect(bar).toContainText("OpenRouter key The server's key …er01");
+  await expect(bar).toContainText('GitHub DashCoder · pushes as inagenticai');
+  await bar.getByRole('button', { name: '⚙ Change' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Board settings' });
+  await dlg.getByLabel('Model', { exact: true }).selectOption({ label: 'Claude Sonnet 5.5 — anthropic/claude-sonnet-5.5' });
+  await dlg.getByLabel('New key for the Swarm board').fill('nope');
+  await dlg.getByRole('button', { name: 'Check and save key' }).click();
+  await expect(page.getByRole('alert').first()).toContainText('starts with sk-or-');
+  await dlg.getByLabel('New key for the Swarm board').fill('sk-or-v1-boardboard02');
+  await dlg.getByRole('button', { name: 'Check and save key' }).click();
+  await expect(dlg.getByRole('status')).toContainText('saved');
+  await dlg.getByLabel('Account or organisation for new repositories').fill('acme');
+  await dlg.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dlg).toBeHidden();
+  expect(state.swarm.settings).toEqual({ provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5', owner: 'acme', agent: 'inagenticai' });
+  await expect(bar).toContainText('anthropic/claude-sonnet-5.5 (OpenRouter)');
+  await expect(bar).toContainText("The board's own key …rd02");
+
+  // a goal's own key (e.g. a client's)
+  await page.getByRole('button', { name: 'Edit main goal: Chapter of story with AI endings' }).click();
+  const gd = page.getByRole('dialog', { name: 'Main goal' });
+  await gd.getByLabel('OpenRouter key for this goal').fill('sk-or-v1-clientclient3');
+  await gd.getByRole('button', { name: 'Save key' }).click();
+  await gd.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('region', { name: 'Goal: Chapter of story with AI endings' })).toContainText('🔑 own key …ent3');
+});
+
+test('one click to switch between local Qwen, Claude, OpenAI, Google and Meta, run with Claude and preview each run', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  const pick = hl7.getByRole('group', { name: 'Model for HL7 v2 Practise quiz' });
+  await expect(pick.getByRole('button', { name: 'Default' })).toHaveAttribute('aria-pressed', 'true');
+  for (const [name, model] of [['OpenAI GPT-6.1 Terra', 'openai/gpt-6.1-terra'], ['Google Gemini 4 Argon', 'google/gemini-4-argon'],
+                               ['Meta Muse Spark Open', 'meta/muse-spark-open'], ['Local Qwen (open-weight)', 'qwen3.6:35b-a3b']]) {
+    await pick.getByRole('button', { name }).click();
+    await expect(pick.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+    expect(state.swarm.goals[0].model.model).toBe(model);
+  }
+
+  // in the Build UI step: run with Claude in one click
+  await hl7.getByRole('button', { name: 'Build UI: To do' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('group', { name: 'Run with a model' }).getByRole('button', { name: 'Run with Claude Sonnet 5.5' }).click();
+  await expect.poll(() => state.swarm.goals[0].model.model).toBe('anthropic/claude-sonnet-5.5');
+  await expect(dlg.getByRole('button', { name: '👁 Preview the page' })).toBeVisible({ timeout: 10_000 });
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  await expect(pick.getByRole('button', { name: 'Claude Sonnet 5.5' })).toHaveAttribute('aria-pressed', 'true');
+
+  // the run log keeps each run's page to compare
+  await page.getByText('Run log — every run, for comparing models').click();
+  await page.getByRole('table', { name: 'Runs' }).getByRole('button', { name: 'View' }).first().click();
+  await page.getByRole('button', { name: "👁 Preview this run's page" }).click();
+  await expect(page.getByRole('dialog', { name: /Full-screen preview of Build UI · run 1/ }).frameLocator('iframe')
+    .getByRole('heading', { name: 'Quiz for Build UI' })).toBeVisible();
 });

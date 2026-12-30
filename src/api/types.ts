@@ -229,12 +229,18 @@ export interface SwarmGoal {
   spent?: { cost: number | null; estimated: boolean };
   /** Where the goal's code goes: its own repository and a branch for review (never this board's own repos). */
   code?: SwarmCode;
+  /** The goal's own model ("" = the board's default). */
+  model?: { provider: '' | 'ollama' | 'openrouter'; model: string };
+  /** What the goal's runs use: the model (and where that choice comes from) and whether it has its own key. */
+  uses?: { model: { provider: string; model: string; from: 'goal' | 'board' | 'chat' | 'hermes' }; label: string;
+           key: 'goal' | null; keyHint: string };
 }
 export interface SwarmTemplate { title: string; prompt: string; kind: 'agent' | 'judge' }
 export interface SwarmBoard {
   goals: SwarmGoal[]; archived: SwarmGoal[]; agents: { id: string; name: string; hint: string }[];
   templates: SwarmTemplate[]; maxParallel: number;
   github?: { owner: string; agent: string; protected: string[] };
+  settings?: SwarmSettings;
   counts: { running: number; queued: number; waiting: number; done: number; failed: number; cost?: number };
   started?: number;
 }
@@ -247,5 +253,10 @@ export interface SwarmRun {
 export interface SwarmModelStats { model: string; kind: 'agent' | 'judge'; runs: number; finished: number; failed: number;
   avg_seconds: number; avg_score: number | null; avg_chars: number; total_cost?: number | null; cost_estimated?: number }
 export interface SwarmCode { owner: string; repo: string; branch: string; create: boolean }
-export interface SwarmGoalIn { title: string; description: string; prompt: string; resources: string[]; steps?: string[]; code?: SwarmCode }
+export interface SwarmGoalIn { title: string; description: string; prompt: string; resources: string[]; steps?: string[]; code?: SwarmCode;
+  model?: { provider: '' | 'ollama' | 'openrouter'; model: string } }
+export interface SwarmPreset { id: string; label: string; short?: string; provider: 'ollama' | 'openrouter'; model: string; note: string; ready: boolean }
+export interface SwarmSettings { provider: '' | 'ollama' | 'openrouter'; model: string; owner: string; agent: string; chatModel: string;
+  canChooseModel: boolean; mode?: string; presets: SwarmPreset[]; suggestions: { ollama: string[]; openrouter: string[] };
+  key: { source: 'board' | 'server' | 'none'; hint: string } }
 export interface SwarmStepIn { title: string; prompt: string; agent: string; kind: 'agent' | 'judge'; review: boolean }

@@ -20,7 +20,8 @@ const slug = (t: string, lower = false) => { const s = t.replace(/[^A-Za-z0-9._]
 function goal(title: string, steps: string[], order: number, extra: any = {}) {
   return { id: sid(), title, description: '', prompt: '', resources: [], archived: false, order, seed: true, auto: false, until: null, iteration: 1,
            createdAt: 0, steps: steps.map((s) => step(s)),
-           code: { owner: '', repo: slug(title), branch: `swarm/${slug(title, true)}`, create: true }, ...extra };
+           code: { owner: '', repo: slug(title), branch: `swarm/${slug(title, true)}`, create: true },
+           model: { provider: '', model: '' }, ...extra };
 }
 
 export function newSwarm() {
@@ -30,6 +31,8 @@ export function newSwarm() {
     lastIterate: null as any,
     lastGoal: null as any,
     lastFix: null as any,
+    settings: { provider: '', model: '', owner: 'DashCoder', agent: 'inagenticai' } as any,
+    keys: {} as Record<string, string>,
     runs: [] as any[],
     goals: [
       goal('HL7 v2 Practise quiz', ['Research', 'Build UI', 'Preview and LLM as a judge', 'Commit', 'Deploy'], 0,
@@ -76,8 +79,23 @@ function view(s: Swarm) {
   const goals = [...s.goals].sort((a, b) => a.order - b.order);
   const steps = goals.filter((g) => !g.archived).flatMap((g) => g.steps);
   const count = (...st: string[]) => steps.filter((x: any) => st.includes(x.status)).length;
+  const presets = [
+    { id: 'local', label: 'Local Qwen (open-weight)', short: 'Local Qwen', provider: 'ollama', model: 'qwen3.6:35b-a3b', note: 'Free and private', ready: true },
+    { id: 'claude', label: 'Claude Sonnet 5.5', short: 'Claude', provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5', note: 'All-rounder', ready: true },
+    { id: 'openai', label: 'OpenAI GPT-6.1 Terra', short: 'GPT-6.1', provider: 'openrouter', model: 'openai/gpt-6.1-terra', note: 'Flagship', ready: true },
+    { id: 'google', label: 'Google Gemini 4 Argon', short: 'Gemini 4', provider: 'openrouter', model: 'google/gemini-4-argon', note: 'Flagship', ready: true },
+    { id: 'meta', label: 'Meta Muse Spark Open', short: 'Meta Muse', provider: 'openrouter', model: 'meta/muse-spark-open', note: 'Frontier', ready: true }];
+  const hint = (k: string) => `…${k.slice(-4)}`;
+  for (const g of goals) {
+    const own = g.model?.provider ? { ...g.model, from: 'goal' } : s.settings.provider ? { provider: s.settings.provider, model: s.settings.model, from: 'board' }
+      : { provider: 'ollama', model: 'qwen3.6:35b-a3b', from: 'chat' };
+    g.uses = { model: own, label: `${own.model}`, key: s.keys[g.id] ? 'goal' : null, keyHint: s.keys[g.id] ? hint(s.keys[g.id]) : '' };
+  }
   return { goals: goals.filter((g) => !g.archived), archived: goals.filter((g) => g.archived), templates: TEMPLATES, maxParallel: 8,
-           github: { owner: 'DashCoder', agent: 'inagenticai', protected: ['agent-api', 'agent-ui', 'inagentic-server'] },
+           github: { owner: s.settings.owner, agent: s.settings.agent, protected: ['agent-api', 'agent-ui', 'inagentic-server'] },
+           settings: { ...s.settings, chatModel: 'qwen3.6:35b-a3b (local, Ollama)', canChooseModel: true, presets,
+                       suggestions: { ollama: ['qwen3.6:35b-a3b', 'qwen3:14b'], openrouter: ['anthropic/claude-haiku-5.5', 'z-ai/glm-5.3'] },
+                       key: s.keys._board ? { source: 'board', hint: hint(s.keys._board) } : { source: 'server', hint: '…er01' } },
            agents: [{ id: '', name: 'Builder', hint: '' }, { id: 'kpi', name: 'Kai', hint: 'Tracks KPIs' }],
            counts: { running: count('running'), queued: count('queued'), waiting: count('review', 'approval'), done: count('done'), failed: count('failed') } };
 }
@@ -110,6 +128,13 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
       return acc; }, {})).map(({ scores, ...m }: any) => m);
     return [200, { runs: s.runs.map(({ output, ...r }) => r), models, totalCost: s.runs.reduce((a, r) => a + (r.cost ?? 0), 0), totalEstimated: s.runs.some((r) => r.cost_estimated) }];
   }
+  if (rest === '/settings') { s.settings = body; return ok(); }
+  if (rest === '/key') {
+    if (body.key && !body.key.startsWith('sk-or-')) return [400, { detail: 'An OpenRouter key starts with sk-or- (openrouter.ai → Keys).' }];
+    const who = body.goal ?? '_board';
+    if (body.key) s.keys[who] = body.key; else delete s.keys[who];
+    return ok();
+  }
   if (rest === '/run-all') {
     let started = 0;
     for (const x of s.goals.filter((y) => !y.archived)) {
@@ -125,7 +150,7 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
     return ok();
   }
   if (!g) return [404, { detail: 'No such goal' }];
-  if (parts.length === 2 && method === 'PUT') { Object.assign(g, body); return ok(); }
+  if (parts.length === 2 && method === 'PUT') { Object.assign(g, body); s.lastGoal = body; return ok(); }
   if (parts.length === 2 && method === 'DELETE') { s.goals.splice(s.goals.indexOf(g), 1); return ok(); }
   if (parts[2] === 'archive') { g.archived = true; return ok(); }
   if (parts[2] === 'restore') { Object.assign(g, { archived: false, order: order() }); return ok(); }
