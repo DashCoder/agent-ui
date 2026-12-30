@@ -433,14 +433,15 @@ test('model, OpenRouter key and GitHub are visible from the start and easy to ch
   await expect(page.getByRole('region', { name: 'Goal: Chapter of story with AI endings' })).toContainText('🔑 own key …ent3');
 });
 
-test('one click to switch between local Qwen, Claude, OpenAI, Google and Meta, run with Claude and preview each run', async ({ page }) => {
+test('one click to switch between Claude, OpenAI, Gemini, Kimi and Ollama, run with Claude and preview each run', async ({ page }) => {
   const state = await mockApi(page, { loggedIn: true });
   await page.goto('/swarm');
   const hl7 = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
   const pick = hl7.getByRole('group', { name: 'Model for HL7 v2 Practise quiz' });
   await expect(pick.getByRole('button', { name: 'Default' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(pick.getByRole('button')).toHaveText(['Default', 'Claude', 'GPT-6.1', 'Gemini 4', 'Kimi', 'Ollama', 'Other…']);
   for (const [name, model] of [['OpenAI GPT-6.1 Terra', 'openai/gpt-6.1-terra'], ['Google Gemini 4 Argon', 'google/gemini-4-argon'],
-                               ['Meta Muse Spark Open', 'meta/muse-spark-open'], ['Local Qwen (open-weight)', 'qwen3.6:35b-a3b']]) {
+                               ['Kimi K3.1 Pro', 'moonshotai/kimi-k3.1-pro'], ['Ollama: qwen3.6:35b-a3b (local)', 'qwen3.6:35b-a3b']]) {
     await pick.getByRole('button', { name }).click();
     await expect(pick.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
     expect(state.swarm.goals[0].model.model).toBe(model);

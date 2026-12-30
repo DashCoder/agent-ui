@@ -80,11 +80,11 @@ function view(s: Swarm) {
   const steps = goals.filter((g) => !g.archived).flatMap((g) => g.steps);
   const count = (...st: string[]) => steps.filter((x: any) => st.includes(x.status)).length;
   const presets = [
-    { id: 'local', label: 'Local Qwen (open-weight)', short: 'Local Qwen', provider: 'ollama', model: 'qwen3.6:35b-a3b', note: 'Free and private', ready: true },
     { id: 'claude', label: 'Claude Sonnet 5.5', short: 'Claude', provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5', note: 'All-rounder', ready: true },
-    { id: 'openai', label: 'OpenAI GPT-6.1 Terra', short: 'GPT-6.1', provider: 'openrouter', model: 'openai/gpt-6.1-terra', note: 'Flagship', ready: true },
+    { id: 'openai', label: 'OpenAI GPT-6.1 Terra', short: 'GPT-6.1', provider: 'openrouter', model: 'openai/gpt-6.1-terra', note: 'Mid-tier', ready: true },
     { id: 'google', label: 'Google Gemini 4 Argon', short: 'Gemini 4', provider: 'openrouter', model: 'google/gemini-4-argon', note: 'Flagship', ready: true },
-    { id: 'meta', label: 'Meta Muse Spark Open', short: 'Meta Muse', provider: 'openrouter', model: 'meta/muse-spark-open', note: 'Frontier', ready: true }];
+    { id: 'kimi', label: 'Kimi K3.1 Pro', short: 'Kimi', provider: 'openrouter', model: 'moonshotai/kimi-k3.1-pro', note: 'Long coding tasks', ready: true },
+    { id: 'local', label: 'Ollama: qwen3.6:35b-a3b (local)', short: 'Ollama', provider: 'ollama', model: 'qwen3.6:35b-a3b', note: 'Free and private', ready: true }];
   const hint = (k: string) => `…${k.slice(-4)}`;
   for (const g of goals) {
     const own = g.model?.provider ? { ...g.model, from: 'goal' } : s.settings.provider ? { provider: s.settings.provider, model: s.settings.model, from: 'board' }
