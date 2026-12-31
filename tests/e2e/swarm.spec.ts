@@ -483,3 +483,36 @@ test('a goal can have its own GitHub token (simple text box), shown on its tile,
   await expect(page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' })).toContainText('🐙 GitHub: inagenticai');
   expect(state.swarm.keys[`gh:${state.swarm.goals[0].id}`]).toBe('github_pat_goaltoken1234567890ab');
 });
+
+test('Run goal with a step waiting offers: accept and continue, open it, or run again from the start', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  const story = state.swarm.goals[1];
+  Object.assign(story.steps[0], { status: 'done', runs: 1, output: 'Brief' });
+  Object.assign(story.steps[1], { status: 'review', runs: 1, output: 'Score 3/5', verdict: { score: 3, pass: false, summary: 'x', judge: 'j', checks: [] } });
+  await page.goto('/swarm');
+  const lane = page.getByRole('region', { name: 'Goal: Chapter of story with AI endings' });
+  await lane.getByRole('button', { name: '▶ Run goal' }).click();
+  let dlg = page.getByRole('dialog', { name: 'Run “Chapter of story with AI endings”' });
+  await expect(dlg).toContainText('“Preview and LLM as a judge” is waiting for you to check its result');
+  await dlg.getByRole('button', { name: 'Open “Preview and LLM as a judge”' }).click();
+  await expect(page.getByRole('dialog', { name: /Preview and LLM as a judge/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await lane.getByRole('button', { name: '↻ Run again…' }).click();
+  dlg = page.getByRole('dialog', { name: 'Run “Chapter of story with AI endings”' });
+  await dlg.getByRole('button', { name: '↻ Run again from the start' }).click();
+  await expect.poll(() => state.swarm.lastGoalRun).toBe('start');
+  await expect(lane.getByRole('button', { name: 'Research: Running' })).toBeVisible();
+});
+
+test('a step shows clearly that it has started and is running', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  await page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' }).getByRole('button', { name: 'Research: To do' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: '▶ Run this step' }).click();
+  const banner = dlg.getByRole('status', { name: 'This step is running' });
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText(/Starting…|Running now/);
+  await expect(banner.getByRole('button', { name: '■ Stop' })).toBeVisible();
+  state.swarm.ticks.set(state.swarm.goals[0].steps[0].id, 999);
+});

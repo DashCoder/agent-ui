@@ -31,6 +31,7 @@ export function newSwarm() {
     lastIterate: null as any,
     lastGoal: null as any,
     lastFix: null as any,
+    lastGoalRun: null as any,
     settings: { provider: '', model: '', owner: 'DashCoder', agent: 'inagenticai' } as any,
     keys: {} as Record<string, string>,
     runs: [] as any[],
@@ -160,7 +161,15 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
   if (parts.length === 2 && method === 'DELETE') { s.goals.splice(s.goals.indexOf(g), 1); return ok(); }
   if (parts[2] === 'archive') { g.archived = true; return ok(); }
   if (parts[2] === 'restore') { Object.assign(g, { archived: false, order: order() }); return ok(); }
-  if (parts[2] === 'run') { const nx = g.steps.find((y: any) => y.status !== 'done'); if (nx) { g.auto = true; run(nx); } return ok(); }
+  if (parts[2] === 'run') {
+    s.lastGoalRun = body?.start ?? 'next';
+    if (body?.start === 'start') { g.steps.forEach((y: any) => Object.assign(y, { status: 'idle', output: '', verdict: null, facts: {} })); g.iteration += 1; }
+    let nx = g.steps.find((y: any) => y.status !== 'done');
+    if (nx?.status === 'review' && body?.start === 'continue') { nx.status = 'done'; nx = g.steps.find((y: any) => y.status !== 'done'); }
+    if (nx && ['review', 'approval'].includes(nx.status)) return [409, { detail: `“${nx.title}” is waiting for you first` }];
+    if (nx) { g.auto = true; run(nx); }
+    return ok();
+  }
   if (parts[2] === 'stop') { g.auto = false; g.steps.forEach((y: any) => { if (['running', 'queued'].includes(y.status)) y.status = 'stopped'; }); return ok(); }
   if (parts[2] === 'steps' && parts.length === 3) { g.steps.push(step(body.title, body)); return ok(); }
   if (!st) return [404, { detail: 'No such step' }];

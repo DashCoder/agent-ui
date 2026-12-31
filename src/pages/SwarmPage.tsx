@@ -167,6 +167,10 @@ function Lane({ goal, board, act, onGoal, onStep }: {
   const [adding, setAdding] = useState(false);
   const [show, setShow] = useState(false);
   const [peek, setPeek] = useState<SwarmStep | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [choice, setChoice] = useState(false);
+  const first = goal.steps.find((x) => x.status !== 'done');
+  const waiting = first && (first.status === 'review' || first.status === 'approval') ? first : undefined;
   const page = latestPage(goal);
   const site = deployedUrl(goal);
   const running = goal.steps.some((s) => BUSY.includes(s.status));
@@ -196,7 +200,15 @@ function Lane({ goal, board, act, onGoal, onStep }: {
         <div className="sw-goal__actions">
           {running || goal.auto
             ? <button type="button" className="sw-btn" onClick={() => act(() => api.swarmPost(`/goals/${goal.id}/stop`))}>■ Stop</button>
-            : <button type="button" className="sw-btn sw-btn--primary" onClick={() => act(() => api.swarmPost(`/goals/${goal.id}/run`))}>▶ Run goal</button>}
+            : <button type="button" className="sw-btn sw-btn--primary" disabled={starting} onClick={async () => {
+                if (waiting) return setChoice(true);
+                setStarting(true);
+                await act(() => api.swarmPost(`/goals/${goal.id}/run`));
+                setStarting(false);
+              }}>{starting ? <><span className="sw-spin sw-spin--light" aria-hidden="true" /> Starting…</> : '▶ Run goal'}</button>}
+          {!running && !goal.auto && goal.steps.some((x) => x.status !== 'idle') && (
+            <button type="button" className="sw-btn sw-btn--quiet" onClick={() => setChoice(true)}>↻ Run again…</button>
+          )}
           {page && <button type="button" className="sw-btn" onClick={() => setShow(true)} title={`The page from “${page.from.title}”`}>👁 Preview</button>}
           {site && <a className="sw-btn" href={site} target="_blank" rel="noopener noreferrer" title={site}>🔗 Live site</a>}
           <button type="button" className="sw-btn sw-btn--quiet" onClick={() => act(() => api.swarmPost(`/goals/${goal.id}/archive`))}>Archive</button>
@@ -251,6 +263,23 @@ function Lane({ goal, board, act, onGoal, onStep }: {
           )}
         </li>
       </ol>
+      {choice && (
+        <Dialog title={`Run “${goal.title}”`} onClose={() => setChoice(false)}>
+          {waiting && <p><b>“{waiting.title}”</b> is waiting for you{waiting.status === 'approval' ? ' to approve what the agent asked' : ' to check its result'}.</p>}
+          <div className="sw-choices">
+            {waiting?.status === 'review' && (
+              <button type="button" className="sw-btn sw-btn--primary" onClick={async () => {
+                setChoice(false); await act(() => api.swarmPost(`/goals/${goal.id}/run`, { start: 'continue' }));
+              }}>✓ Accept “{waiting.title}” and continue</button>
+            )}
+            {waiting && <button type="button" className="sw-btn" onClick={() => { setChoice(false); onStep(waiting.id); }}>Open “{waiting.title}”</button>}
+            <button type="button" className="sw-btn" onClick={async () => {
+              setChoice(false); await act(() => api.swarmPost(`/goals/${goal.id}/run`, { start: 'start' }));
+            }}>↻ Run again from the start</button>
+          </div>
+          <p className="sw-note">“Run again from the start” runs every step again, e.g. after you changed the goal. Earlier runs stay in the Run log.</p>
+        </Dialog>
+      )}
       {peek && <FullPreview html={htmlPreview(peek.output)!} title={`${goal.title} — ${peek.title}`} onClose={() => setPeek(null)}
                             fix={{ goal, from: peek, act }} />}
     </section>
@@ -425,6 +454,9 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
   const [fixOpen, setFixOpen] = useState(false);
   const base = step ? `/goals/${goal.id}/steps/${step.id}` : '';
   const busy = !!step && BUSY.includes(step.status);
+  const [starting, setStarting] = useState(false);
+  useEffect(() => { if (busy || error) setStarting(false); }, [busy, error]);
+  const now = useNow(busy);
   const changed = !step || (['title', 'prompt', 'agent', 'kind', 'review'] as const).some((k) => form[k] !== step[k]);
   const html = step ? htmlPreview(step.output) : null;
   const i = step ? goal.steps.indexOf(step) : -1;
@@ -437,6 +469,18 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
       : 'New step'}>
       <p className="sw-note">Goal: <b>{goal.title}</b>{step ? ` · step ${i + 1} of ${goal.steps.length}` : ''}{step?.runs ? ` · run ${step.runs} time${step.runs > 1 ? 's' : ''}` : ''}</p>
       {error && <p className="sw-error" role="alert">{error}</p>}
+      {step && (busy || starting) && (
+        <div className="sw-running" role="status" aria-label="This step is running">
+          <span className="sw-spin" aria-hidden="true" />
+          <div>
+            <b>{starting && !busy ? 'Starting…' : step.status === 'queued' ? 'Queued: waiting for a free slot' : 'Running now'}</b>
+            {busy && step.startedAt && <span> · for {dur(now - step.startedAt)}</span>}
+            {busy && <span className="sw-running__what"> · {nowText(step)}</span>}
+            <div className="sw-note">You can close this window: it keeps running, and the tile shows its progress.</div>
+          </div>
+          {busy && <button type="button" className="sw-btn" onClick={() => act(() => api.swarmPost(`${base}/stop`))}>■ Stop</button>}
+        </div>
+      )}
 
       {step?.status === 'approval' && step.approval && (
         <div className="sw-ask sw-ask--approval">
@@ -522,6 +566,7 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
             <button key={p.id} type="button" className={`sw-btn ${sameModel(goal, p) ? 'is-on' : ''}`} disabled={!p.ready || changed}
                     title={p.ready ? `${p.note} — ${p.model}` : 'Add an OpenRouter key first (⚙ Board settings)'}
                     onClick={async () => {
+                      setStarting(true);
                       if (await act(() => api.swarmEditGoal(goal.id, goalBody(goal, { model: { provider: p.provider, model: p.model } }))))
                         await act(() => api.swarmPost(`${base}/run`, { feedback }));
                     }} aria-label={`Run with ${p.label}`}>▶ {p.short ?? p.label}</button>
@@ -533,7 +578,7 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
         {step && (busy
           ? <button type="button" className="sw-btn" onClick={() => act(() => api.swarmPost(`${base}/stop`))}>■ Stop</button>
           : <button type="button" className="sw-btn sw-btn--primary" disabled={changed} title={changed ? 'Save your changes first' : undefined}
-                    onClick={async () => { if (await act(() => api.swarmPost(`${base}/run`, { feedback }))) { setFeedback(''); setPreview(false); } }}>
+                    onClick={async () => { setStarting(true); if (await act(() => api.swarmPost(`${base}/run`, { feedback }))) { setFeedback(''); setPreview(false); } else setStarting(false); }}>
               {step.status === 'idle' ? '▶ Run this step' : feedback.trim() ? '▶ Run again with my changes' : '▶ Run again'}
             </button>)}
         {step && !busy && step.status !== 'idle' && (
