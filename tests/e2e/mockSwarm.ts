@@ -32,6 +32,8 @@ export function newSwarm() {
     lastGoal: null as any,
     lastFix: null as any,
     lastGoalRun: null as any,
+    branchFile: '' as string,
+    fullOutputs: {} as Record<string, string>,
     settings: { provider: '', model: '', owner: 'DashCoder', agent: 'inagenticai' } as any,
     keys: {} as Record<string, string>,
     runs: [] as any[],
@@ -157,6 +159,11 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
     return ok();
   }
   if (!g) return [404, { detail: 'No such goal' }];
+  if (parts[2] === 'file') {
+    const page = s.branchFile;
+    return page ? [200, { repo: 'DashCoder/service-primer', ref: 'swarm/complete-service-primer', path: 'index.html', content: page }]
+      : [404, { detail: 'index.html isn\'t in DashCoder/service-primer yet.' }];
+  }
   if (parts.length === 2 && method === 'PUT') { Object.assign(g, body); s.lastGoal = body; return ok(); }
   if (parts.length === 2 && method === 'DELETE') { s.goals.splice(s.goals.indexOf(g), 1); return ok(); }
   if (parts[2] === 'archive') { g.archived = true; return ok(); }
@@ -173,6 +180,7 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
   if (parts[2] === 'stop') { g.auto = false; g.steps.forEach((y: any) => { if (['running', 'queued'].includes(y.status)) y.status = 'stopped'; }); return ok(); }
   if (parts[2] === 'steps' && parts.length === 3) { g.steps.push(step(body.title, body)); return ok(); }
   if (!st) return [404, { detail: 'No such step' }];
+  if (parts[4] === 'output') return [200, { text: s.fullOutputs[st.id] ?? st.output }];
   if (parts.length === 4 && method === 'PUT') { Object.assign(st, body); return ok(); }
   if (parts.length === 4 && method === 'DELETE') { g.steps.splice(g.steps.indexOf(st), 1); return ok(); }
   const action = parts[4];

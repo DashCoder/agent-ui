@@ -214,6 +214,8 @@ export interface SwarmStep {
   status: SwarmStatus; output: string; progress: string[]; error: string | null;
   approval: { runId: string; prompt: string } | null; verdict: SwarmVerdict | null; feedback: string; runs: number;
   startedAt: number | null; finishedAt: number | null;
+  /** Length of the whole result; the board shows the start and end of long ones (…/output has it all). */
+  outputSize?: number;
   /** What's going on right now (the Log button): a line per event, and live counters. */
   log?: { t: number; text: string }[];
   /** What a Commit/Deploy step says it did (read from its reply), shown before you approve it. */
@@ -227,6 +229,8 @@ export interface SwarmGoal {
   id: string; title: string; description: string; prompt: string; resources: string[]; archived: boolean;
   order: number; seed: boolean; auto: boolean; until?: string | null; iteration?: number; createdAt: number; steps: SwarmStep[];
   spent?: { cost: number | null; estimated: boolean };
+  /** What the board's GitHub tools last did for this goal (repository, branch, commit, pull request). */
+  git?: { repo?: string; branch?: string; commit?: string; pr?: string };
   /** Where the goal's code goes: its own repository and a branch for review (never this board's own repos). */
   code?: SwarmCode;
   /** The goal's own model ("" = the board's default). */

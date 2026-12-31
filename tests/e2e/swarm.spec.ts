@@ -516,3 +516,39 @@ test('a step shows clearly that it has started and is running', async ({ page })
   await expect(banner.getByRole('button', { name: '■ Stop' })).toBeVisible();
   state.swarm.ticks.set(state.swarm.goals[0].steps[0].id, 999);
 });
+
+test('previews work for long results, from GitHub, and explain when there is no page', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  const g = state.swarm.goals[0];
+  const ui = g.steps.find((s: any) => s.title === 'Build UI');
+  const full = '```html\n<!doctype html><html><body><h1>Service Primer</h1>' + '<p>x</p>'.repeat(8000) + '</body></html>\n```';
+  // the board only has the start and end of a long result
+  Object.assign(ui, { status: 'done', runs: 1, outputSize: full.length,
+    output: full.slice(0, 20000) + '\n\n…(characters not shown here: open the whole result)…\n\n' + full.slice(-18000) });
+  state.swarm.fullOutputs[ui.id] = full;
+  state.swarm.keys[`gh:${g.id}`] = 'github_pat_goaltoken1234567890ab';
+  g.git = { repo: 'DashCoder/service-primer', branch: 'swarm/complete-service-primer' };
+  state.swarm.branchFile = '<!doctype html><h1>From the branch</h1>';
+  await page.goto('/swarm');
+  const lane = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await lane.getByRole('button', { name: '👁 Preview' }).click();
+  let fullp = page.getByRole('dialog', { name: /Full-screen preview of HL7 v2 Practise quiz — Build UI/ });
+  await expect(fullp.frameLocator('iframe').getByRole('heading', { name: 'Service Primer' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await lane.getByRole('button', { name: '👁 From GitHub' }).click();
+  fullp = page.getByRole('dialog', { name: /Full-screen preview of .*index.html on swarm\/complete-service-primer/ });
+  await expect(fullp.frameLocator('iframe').getByRole('heading', { name: 'From the branch' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // the step: whole result on request; and a hint when a build step has no page
+  await lane.getByRole('button', { name: 'Build UI: Done' }).click();
+  const dlg = page.getByRole('dialog', { name: /Build UI/ });
+  await dlg.getByRole('button', { name: /Show the whole result/ }).click();
+  await expect(dlg.locator('.sw-output')).not.toContainText('not shown here');
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  Object.assign(ui, { output: 'I updated index.html and server.mjs.', outputSize: 36 });
+  await page.reload();
+  await page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' }).getByRole('button', { name: 'Build UI: Done' }).click();
+  await expect(page.getByText("No page to preview in this result")).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: '👁 Preview index.html from GitHub' })).toBeVisible();
+});

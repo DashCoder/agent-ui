@@ -668,3 +668,4 @@ a.sw-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .sw-spin--light { width: 12px; height: 12px; border-color: rgb(255 255 255 / 40%); border-top-color: #fff; vertical-align: -2px; }
 .sw-choices { display: grid; gap: 8px; margin: 12px 0; }
 .sw-choices .sw-btn { justify-self: start; }
+.sw-hint { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #f7f8f9; border: 1px dashed #8590a2; font-size: 13px; color: #172b4d; }

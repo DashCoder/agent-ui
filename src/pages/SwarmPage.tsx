@@ -169,6 +169,7 @@ function Lane({ goal, board, act, onGoal, onStep }: {
   const [peek, setPeek] = useState<SwarmStep | null>(null);
   const [starting, setStarting] = useState(false);
   const [choice, setChoice] = useState(false);
+  const [fromBranch, setFromBranch] = useState(false);
   const first = goal.steps.find((x) => x.status !== 'done');
   const waiting = first && (first.status === 'review' || first.status === 'approval') ? first : undefined;
   const page = latestPage(goal);
@@ -210,11 +211,16 @@ function Lane({ goal, board, act, onGoal, onStep }: {
             <button type="button" className="sw-btn sw-btn--quiet" onClick={() => setChoice(true)}>↻ Run again…</button>
           )}
           {page && <button type="button" className="sw-btn" onClick={() => setShow(true)} title={`The page from “${page.from.title}”`}>👁 Preview</button>}
+          {goal.uses?.github && branchOf(goal) && (
+            <button type="button" className="sw-btn" onClick={() => setFromBranch(true)} title={`index.html on ${branchOf(goal)}, read with the goal's GitHub token`}>👁 From GitHub</button>
+          )}
           {site && <a className="sw-btn" href={site} target="_blank" rel="noopener noreferrer" title={site}>🔗 Live site</a>}
           <button type="button" className="sw-btn sw-btn--quiet" onClick={() => act(() => api.swarmPost(`/goals/${goal.id}/archive`))}>Archive</button>
         </div>
-        {show && page && <FullPreview html={page.html} title={`${goal.title} — ${page.from.title}`} onClose={() => setShow(false)}
-                                      fix={{ goal, from: page.from, act }} />}
+        {show && page && <LazyPreview load={() => stepPage(goal, page.from)} title={`${goal.title} — ${page.from.title}`}
+                                      onClose={() => setShow(false)} fix={{ goal, from: page.from, act }} />}
+        {fromBranch && <LazyPreview load={() => branchPage(goal)} title={`${goal.title} — index.html on ${branchOf(goal) ?? 'the branch'}`}
+                                    onClose={() => setFromBranch(false)} fix={page ? { goal, from: page.from, act } : undefined} />}
       </div>
       <ol className="sw-steps" aria-label={`Steps of ${goal.title}`}>
         {goal.steps.map((s, i) => (
@@ -280,7 +286,7 @@ function Lane({ goal, board, act, onGoal, onStep }: {
           <p className="sw-note">“Run again from the start” runs every step again, e.g. after you changed the goal. Earlier runs stay in the Run log.</p>
         </Dialog>
       )}
-      {peek && <FullPreview html={htmlPreview(peek.output)!} title={`${goal.title} — ${peek.title}`} onClose={() => setPeek(null)}
+      {peek && <LazyPreview load={() => stepPage(goal, peek)} title={`${goal.title} — ${peek.title}`} onClose={() => setPeek(null)}
                             fix={{ goal, from: peek, act }} />}
     </section>
   );
@@ -458,7 +464,15 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
   useEffect(() => { if (busy || error) setStarting(false); }, [busy, error]);
   const now = useNow(busy);
   const changed = !step || (['title', 'prompt', 'agent', 'kind', 'review'] as const).some((k) => form[k] !== step[k]);
-  const html = step ? htmlPreview(step.output) : null;
+  const [fullText, setFullText] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [fromBranch, setFromBranch] = useState(false);
+  const cut = !!step && !busy && (step.outputSize ?? 0) > step.output.length;
+  useEffect(() => {
+    setFullText(null);
+    if (cut && step) api.swarmOutput(goal.id, step.id).then((r) => setFullText(r.text)).catch(() => undefined);
+  }, [cut, goal.id, step?.id, step?.outputSize]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const html = step ? htmlPreview(fullText ?? step.output) : null;
   const i = step ? goal.steps.indexOf(step) : -1;
   const page = html && step ? { html, from: step } : step ? latestPage(goal, i) : null;
   const site = step ? deployedUrl(goal) : undefined;
@@ -525,8 +539,19 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
           {site && <a className="sw-btn" href={site} target="_blank" rel="noopener noreferrer">🔗 Open the deployed site ↗</a>}
         </div>
       )}
-      {full && page && <FullPreview html={page.html} title={page.from.title} onClose={() => setFull(false)}
+      {full && page && <LazyPreview load={() => (page.from === step ? Promise.resolve(page.html) : stepPage(goal, page.from))}
+                                    title={page.from.title} onClose={() => setFull(false)}
                                     fix={{ goal, from: page.from, current: step, act, startOpen: fixOpen }} />}
+      {fromBranch && <LazyPreview load={() => branchPage(goal)} title={`index.html on ${branchOf(goal) ?? 'the branch'}`}
+                                  onClose={() => setFromBranch(false)} fix={page ? { goal, from: page.from, current: step, act } : undefined} />}
+      {step && !busy && step.kind === 'agent' && !page && step.status !== 'idle' && /build|ui|page|site|app|front/i.test(step.title) && (
+        <p className="sw-hint">No page to preview in this result: the agent didn't include the page in its reply.
+          {goal.uses?.github && branchOf(goal) ? ' If it committed the files, use “👁 Preview index.html from GitHub”.' : ''}
+          {' '}To get one, write in “Changes you'd like”: <i>Reply with the whole page in one ```html block.</i></p>
+      )}
+      {step && goal.uses?.github && branchOf(goal) && (
+        <div className="sw-preview-bar"><button type="button" className="sw-btn" onClick={() => setFromBranch(true)}>👁 Preview index.html from GitHub</button></div>
+      )}
       {step && (step.output || step.progress.length > 0 || step.error || busy) && (
         <section className="sw-result" aria-label="Result">
           {step.error && <p className="sw-error">{step.error}</p>}
@@ -543,7 +568,11 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
             <>
               {preview && html
                 ? <iframe className="sw-preview" title={`Preview of ${step.title}`} sandbox="allow-scripts" srcDoc={html} />
-                : <pre className="sw-output">{step.output}</pre>}
+                : <pre className="sw-output">{showAll && fullText ? fullText : step.output}</pre>}
+              {cut && (
+                <button type="button" className="sw-btn sw-btn--quiet" onClick={() => setShowAll((v) => !v)} disabled={!fullText}>
+                  {showAll ? 'Show the start and end only' : `Show the whole result (${(step.outputSize ?? 0).toLocaleString()} characters)`}</button>
+              )}
             </>
           )}
         </section>
@@ -1274,5 +1303,33 @@ function GithubTokenField({ goal, code, act }: { goal: SwarmGoal; code: SwarmCod
         </ol>
       </details>
     </div>
+  );
+}
+
+const truncatedOut = (s: SwarmStep) => (s.outputSize ?? 0) > s.output.length;
+/** The page in a step's result, from the whole result when the board only has its start and end. */
+export async function stepPage(goal: SwarmGoal, s: SwarmStep): Promise<string> {
+  const text = truncatedOut(s) ? (await api.swarmOutput(goal.id, s.id)).text : s.output;
+  const html = htmlPreview(text);
+  if (!html) throw new Error(`There's no page in “${s.title}”'s result.`);
+  return html;
+}
+const branchOf = (g: SwarmGoal) => g.git?.branch || g.steps.map((s) => s.facts?.branch).find(Boolean);
+async function branchPage(goal: SwarmGoal): Promise<string> {
+  const r = await api.swarmFile(goal.id, 'index.html');
+  if (!r.content) throw new Error(`There's no index.html in ${r.repo}.`);
+  return r.content;
+}
+
+/** A full-screen preview whose page is loaded first (a long result, or a file from GitHub). */
+function LazyPreview({ load, title, onClose, fix }: { load: () => Promise<string>; title: string; onClose: () => void; fix?: FixCtx }) {
+  const [html, setHtml] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { load().then(setHtml).catch((e) => setError((e as Error).message)); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (html !== null) return <FullPreview html={html} title={title} onClose={onClose} fix={fix} />;
+  return (
+    <Dialog title={title} onClose={onClose}>
+      {error ? <p className="sw-error" role="alert">{error}</p> : <p className="sw-note"><span className="sw-spin" aria-hidden="true" /> Loading the page…</p>}
+    </Dialog>
   );
 }
