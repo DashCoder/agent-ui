@@ -463,3 +463,23 @@ test('one click to switch between Claude, OpenAI, Gemini, Kimi and Ollama, run w
   await expect(page.getByRole('dialog', { name: /Full-screen preview of Build UI · run 1/ }).frameLocator('iframe')
     .getByRole('heading', { name: 'Quiz for Build UI' })).toBeVisible();
 });
+
+test('a goal can have its own GitHub token (simple text box), shown on its tile, never shown again', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  await page.goto('/swarm');
+  await page.getByRole('button', { name: 'Edit main goal: HL7 v2 Practise quiz' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Main goal' });
+  const box = dlg.getByLabel('GitHub token for this goal');
+  await expect(box).toHaveAttribute('type', 'password');
+  await box.fill('nope');
+  await dlg.getByRole('button', { name: 'Check and save token' }).click();
+  await expect(page.getByRole('alert').first()).toContainText('starts with github_pat_');
+  await box.fill('github_pat_goaltoken1234567890ab');
+  await dlg.getByRole('button', { name: 'Check and save token' }).click();
+  await expect(dlg.getByRole('status')).toContainText('Signed in as inagenticai');
+  await expect(box).toHaveValue('');
+  await expect(dlg.getByText('Which token, and what it allows')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' })).toContainText('🐙 GitHub: inagenticai');
+  expect(state.swarm.keys[`gh:${state.swarm.goals[0].id}`]).toBe('github_pat_goaltoken1234567890ab');
+});

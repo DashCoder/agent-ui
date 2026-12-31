@@ -233,7 +233,7 @@ export interface SwarmGoal {
   model?: { provider: '' | 'ollama' | 'openrouter'; model: string };
   /** What the goal's runs use: the model (and where that choice comes from) and whether it has its own key. */
   uses?: { model: { provider: string; model: string; from: 'goal' | 'board' | 'chat' | 'hermes' }; label: string;
-           key: 'goal' | null; keyHint: string };
+           key: 'goal' | null; keyHint: string; github?: { login: string; hint: string } | null };
 }
 export interface SwarmTemplate { title: string; prompt: string; kind: 'agent' | 'judge' }
 export interface SwarmBoard {

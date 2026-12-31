@@ -186,7 +186,7 @@ function Lane({ goal, board, act, onGoal, onStep }: {
             {goal.spent?.cost != null && <span className="sw-goal__spent" title="All runs of this goal so far">{money(goal.spent.cost, goal.spent.estimated)} spent</span>}
           </span>
           {goal.code && goal.steps.some(isShip) && (
-            <span className="sw-goal__repo" title={`Branch ${goal.code.branch}`}>⎇ {repoName(goal.code, board.github)}</span>
+            <span className="sw-goal__repo" title={`Branch ${goal.code.branch}`}>⎇ {repoName(goal.code, board.github, goal.uses?.github?.login)}</span>
           )}
           {goal.auto && !running && goal.steps.some((x) => x.status === 'review' || x.status === 'approval') && (
             <span className="sw-goal__paused">✋ Paused: waiting for you</span>
@@ -218,7 +218,7 @@ function Lane({ goal, board, act, onGoal, onStep }: {
               {s.verdict && <span className="sw-card__now">Judge: {s.verdict.score}/5</span>}
               {!BUSY.includes(s.status) && s.facts?.branch && <span className="sw-card__now" title={`Branch ${s.facts.branch}`}>⎇ {s.facts.branch}</span>}
               {!s.facts?.branch && goal.code && /commit/i.test(s.title) && (
-                <span className="sw-card__now" title={`Will create branch ${goal.code.branch} in ${repoName(goal.code, board.github)}`}>Will create ⎇ {goal.code.branch}</span>
+                <span className="sw-card__now" title={`Will create branch ${goal.code.branch} in ${repoName(goal.code, board.github, goal.uses?.github?.login)}`}>Will create ⎇ {goal.code.branch}</span>
               )}
               {!BUSY.includes(s.status) && s.facts?.url && <span className="sw-card__now" title={s.facts.url}>🔗 {s.facts.url.replace(/^https?:\/\//, '')}</span>}
               {s.activity && <span className="sw-card__cost" title="Cost of the latest run (≈ = estimate)">{money(s.activity.cost, s.activity.costEstimated, s.activity.free)}</span>}
@@ -352,7 +352,7 @@ function GoalDialog({ goal, templates, github, settings, act, onClose, onSave }:
           <div className="sw-form__row">
             <label>GitHub account or organisation
               <input value={code.owner} onChange={(e) => editCode({ owner: e.target.value.trim() })}
-                     placeholder={github?.owner || "the agent's own account"} pattern="[A-Za-z0-9_.\-]*" />
+                     placeholder={goal?.uses?.github?.login || github?.owner || "the agent's own account"} pattern="[A-Za-z0-9_.\-]*" />
             </label>
             <label>Repository
               <input value={code.repo} onChange={(e) => editCode({ repo: e.target.value.trim() })} required pattern="[A-Za-z0-9_.\-]+" />
@@ -365,8 +365,10 @@ function GoalDialog({ goal, templates, github, settings, act, onClose, onSave }:
           {['main', 'master'].includes(code.branch) && <p className="sw-error" role="alert">Use a branch for review, not {code.branch}.</p>}
           <label className="sw-check"><input type="checkbox" checked={code.create} onChange={(e) => editCode({ create: e.target.checked })} />
             Create it as a private repository if it doesn't exist</label>
-          <p className="sw-plan">The agent will use <b>{repoName(code, github)}</b>{code.create ? ' (creating it if needed)' : ''} and create the branch <code>{code.branch}</code>.</p>
-          <GiveAccess code={code} github={github} open={!code.create} />
+          <p className="sw-plan">The agent will use <b>{repoName(code, github, goal?.uses?.github?.login)}</b>{code.create ? ' (creating it if needed)' : ''} and create the branch <code>{code.branch}</code>.</p>
+          {goal && act ? <GithubTokenField goal={goal} code={code} act={act} />
+            : <p className="sw-note">After adding the goal you can give it its own GitHub token here.</p>}
+          {!goal?.uses?.github && <GiveAccess code={code} github={github} open={!code.create} />}
         </fieldset>
         {!goal && (
           <fieldset className="sw-pick">
@@ -447,7 +449,7 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
         <section className="sw-approving sw-approving--plan" aria-label="What it will do">
           <h3>What it will do</h3>
           <dl>
-            <div><dt>Repository</dt><dd>{repoName(goal.code, board.github)}{goal.code.create ? ' — created as a private repository if it doesn\'t exist' : ' — must already exist, with the agent allowed to push'}</dd></div>
+            <div><dt>Repository</dt><dd>{repoName(goal.code, board.github, goal.uses?.github?.login)}{goal.code.create ? ' — created as a private repository if it doesn\'t exist' : ' — must already exist, with the agent allowed to push'}</dd></div>
             <div><dt>Branch it creates</dt><dd><code>{goal.code.branch}</code> (from main)</dd></div>
             <div><dt>Then</dt><dd>Pushes the branch and opens a pull request into main. It doesn't merge.</dd></div>
           </dl>
@@ -947,8 +949,8 @@ export function slug(title: string, lower = false): string {
   return lower ? out.toLowerCase() : out;
 }
 export const defaultCode = (title: string): SwarmCode => ({ owner: '', repo: slug(title), branch: `swarm/${slug(title, true)}`, create: true });
-function repoName(code: SwarmCode, github?: SwarmBoard['github']): string {
-  const owner = code.owner || github?.owner;
+function repoName(code: SwarmCode, github?: SwarmBoard['github'], login?: string): string {
+  const owner = code.owner || login || github?.owner;
   return owner ? `${owner}/${code.repo}` : `${code.repo} (on the agent's GitHub account)`;
 }
 
@@ -1138,6 +1140,7 @@ function ModelPick({ goal, s, act, onOther }: { goal: SwarmGoal; s: SwarmSetting
       <button type="button" className={`sw-chip ${custom ? 'is-on' : ''}`} aria-pressed={custom} onClick={onOther}
               title="Pick any model (Main goal → Model and key)">{custom ? goal.model!.model : 'Other…'}</button>
       {goal.uses?.key === 'goal' && <span className="sw-chip sw-chip--key" title="This goal uses its own OpenRouter key">🔑 own key {goal.uses.keyHint}</span>}
+      {goal.uses?.github && <span className="sw-chip sw-chip--key" title="This goal has its own GitHub token">🐙 GitHub: {goal.uses.github.login || goal.uses.github.hint}</span>}
     </div>
   );
 }
@@ -1197,5 +1200,34 @@ function SettingsDialog({ s, act, onClose }: { s: SwarmSettings; onClose: () => 
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** A goal's own GitHub token: its agents read other repositories and push to the goal's repository with it. */
+function GithubTokenField({ goal, code, act }: { goal: SwarmGoal; code: SwarmCode; act: (fn: () => Promise<SwarmBoard>) => Promise<boolean> }) {
+  const [token, setToken] = useState('');
+  const gh = goal.uses?.github;
+  return (
+    <div className="sw-keyfield">
+      <label>GitHub token for this goal
+        <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value.trim())}
+               placeholder={gh ? `Signed in as ${gh.login} (${gh.hint}) — paste a new one to replace it` : 'github_pat_… (optional)'} />
+      </label>
+      <div className="sw-form__acts">
+        <button type="button" className="sw-btn" disabled={!token} onClick={async () => { if (await act(() => api.swarmGithubToken(token, goal.id))) setToken(''); }}>
+          Check and save token</button>
+        {gh && <button type="button" className="sw-btn sw-btn--quiet" onClick={() => act(() => api.swarmGithubToken('', goal.id))}>Remove token</button>}
+        {gh && <span className="sw-note" role="status">✓ Signed in as <b>{gh.login}</b></span>}
+      </div>
+      <details className="sw-access">
+        <summary>Which token, and what it allows</summary>
+        <ol>
+          <li>Make one at github.com/settings/personal-access-tokens → <b>Generate new token</b> (fine-grained).</li>
+          <li><b>Repository access:</b> pick <b>{code.repo}</b> and every repository the agents should read code from (or “All repositories”).</li>
+          <li><b>Permissions:</b> Contents and Pull requests: <b>Read and write</b> (read-only is enough for repositories they only reference). To let it create {code.repo}, also Administration: Read and write.</li>
+          <li>Paste it here. It's checked with GitHub, stored encrypted, and never shown to the agents or the model: they use it through the board's GitHub tools, which can only write to <b>{code.repo}</b> on <code>{code.branch}</code>.</li>
+        </ol>
+      </details>
+    </div>
   );
 }

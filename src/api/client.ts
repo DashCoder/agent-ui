@@ -203,6 +203,8 @@ export const api = {
     request<SwarmBoard>('/api/admin/swarm/settings', { method: 'PUT', body: json(s) }),
   swarmKey: (key: string, goal?: string) =>
     request<SwarmBoard>('/api/admin/swarm/key', { method: 'PUT', body: json({ key, goal }) }),
+  swarmGithubToken: (token: string, goal: string) =>
+    request<SwarmBoard>('/api/admin/swarm/github-token', { method: 'PUT', body: json({ token, goal }) }),
   swarmRuns: (goal = '') =>
     request<{ runs: SwarmRun[]; models: SwarmModelStats[]; totalCost?: number | null; totalEstimated?: boolean }>(`/api/admin/swarm/runs?goal=${encodeURIComponent(goal)}`),
   swarmRun: (id: string) => request<SwarmRun>(`/api/admin/swarm/runs/${encodeURIComponent(id)}`),

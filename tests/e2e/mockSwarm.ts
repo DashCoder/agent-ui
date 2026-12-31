@@ -89,7 +89,8 @@ function view(s: Swarm) {
   for (const g of goals) {
     const own = g.model?.provider ? { ...g.model, from: 'goal' } : s.settings.provider ? { provider: s.settings.provider, model: s.settings.model, from: 'board' }
       : { provider: 'ollama', model: 'qwen3.6:35b-a3b', from: 'chat' };
-    g.uses = { model: own, label: `${own.model}`, key: s.keys[g.id] ? 'goal' : null, keyHint: s.keys[g.id] ? hint(s.keys[g.id]) : '' };
+    g.uses = { model: own, label: `${own.model}`, key: s.keys[g.id] ? 'goal' : null, keyHint: s.keys[g.id] ? hint(s.keys[g.id]) : '',
+               github: s.keys[`gh:${g.id}`] ? { login: 'inagenticai', hint: hint(s.keys[`gh:${g.id}`]) } : null };
   }
   return { goals: goals.filter((g) => !g.archived), archived: goals.filter((g) => g.archived), templates: TEMPLATES, maxParallel: 8,
            github: { owner: s.settings.owner, agent: s.settings.agent, protected: ['agent-api', 'agent-ui', 'inagentic-server'] },
@@ -133,6 +134,11 @@ export function swarmRoute(s: Swarm, path: string, method: string, body: any): [
     if (body.key && !body.key.startsWith('sk-or-')) return [400, { detail: 'An OpenRouter key starts with sk-or- (openrouter.ai → Keys).' }];
     const who = body.goal ?? '_board';
     if (body.key) s.keys[who] = body.key; else delete s.keys[who];
+    return ok();
+  }
+  if (rest === '/github-token') {
+    if (body.token && !/^(github_pat_|ghp_)/.test(body.token)) return [400, { detail: 'A GitHub token starts with github_pat_ (fine-grained) or ghp_ (classic).' }];
+    if (body.token) s.keys[`gh:${body.goal}`] = body.token; else delete s.keys[`gh:${body.goal}`];
     return ok();
   }
   if (rest === '/run-all') {
