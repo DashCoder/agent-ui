@@ -211,7 +211,10 @@ function Lane({ goal, board, act, onGoal, onStep }: {
             <button type="button" className="sw-btn sw-btn--quiet" onClick={() => setChoice(true)}>↻ Run again…</button>
           )}
           {page && <button type="button" className="sw-btn" onClick={() => setShow(true)} title={`The page from “${page.from.title}”`}>👁 Preview</button>}
-          {goal.uses?.github && branchOf(goal) && (
+          {!page && !goal.uses?.github && goal.steps.some((x) => x.status !== 'idle') && (
+            <button type="button" className="sw-btn" disabled title="No step has returned a page yet. Run Build UI (it ends its reply with the whole page), or give the goal a GitHub token to preview its branch.">👁 No page yet</button>
+          )}
+          {goal.uses?.github && (
             <button type="button" className="sw-btn" onClick={() => setFromBranch(true)} title={`index.html on ${branchOf(goal)}, read with the goal's GitHub token`}>👁 From GitHub</button>
           )}
           {site && <a className="sw-btn" href={site} target="_blank" rel="noopener noreferrer" title={site}>🔗 Live site</a>}
@@ -544,12 +547,17 @@ function StepDialog({ goal, step, board, act, error, onClose }: {
                                     fix={{ goal, from: page.from, current: step, act, startOpen: fixOpen }} />}
       {fromBranch && <LazyPreview load={() => branchPage(goal)} title={`index.html on ${branchOf(goal) ?? 'the branch'}`}
                                   onClose={() => setFromBranch(false)} fix={page ? { goal, from: page.from, current: step, act } : undefined} />}
+      {step && step.kind === 'judge' && !page && !busy && (
+        <p className="sw-hint">No page to preview yet: none of the steps before this one returned a page.
+          {goal.uses?.github ? ' Use “👁 Preview index.html from GitHub” to see the page on the goal\'s branch (or main).' : ''}
+          {' '}Run Build UI again: it now always ends its reply with the whole page.</p>
+      )}
       {step && !busy && step.kind === 'agent' && !page && step.status !== 'idle' && /build|ui|page|site|app|front/i.test(step.title) && (
         <p className="sw-hint">No page to preview in this result: the agent didn't include the page in its reply.
-          {goal.uses?.github && branchOf(goal) ? ' If it committed the files, use “👁 Preview index.html from GitHub”.' : ''}
+          {goal.uses?.github ? ' If it committed the files, use “👁 Preview index.html from GitHub”.' : ''}
           {' '}To get one, write in “Changes you'd like”: <i>Reply with the whole page in one ```html block.</i></p>
       )}
-      {step && goal.uses?.github && branchOf(goal) && (
+      {step && goal.uses?.github && (
         <div className="sw-preview-bar"><button type="button" className="sw-btn" onClick={() => setFromBranch(true)}>👁 Preview index.html from GitHub</button></div>
       )}
       {step && (step.output || step.progress.length > 0 || step.error || busy) && (
@@ -1314,7 +1322,7 @@ export async function stepPage(goal: SwarmGoal, s: SwarmStep): Promise<string> {
   if (!html) throw new Error(`There's no page in “${s.title}”'s result.`);
   return html;
 }
-const branchOf = (g: SwarmGoal) => g.git?.branch || g.steps.map((s) => s.facts?.branch).find(Boolean);
+const branchOf = (g: SwarmGoal) => g.git?.branch || g.steps.map((s) => s.facts?.branch).find(Boolean) || g.code?.branch;
 async function branchPage(goal: SwarmGoal): Promise<string> {
   const r = await api.swarmFile(goal.id, 'index.html');
   if (!r.content) throw new Error(`There's no index.html in ${r.repo}.`);

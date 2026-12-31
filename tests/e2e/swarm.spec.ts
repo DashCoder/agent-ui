@@ -552,3 +552,21 @@ test('previews work for long results, from GitHub, and explain when there is no 
   await expect(page.getByText("No page to preview in this result")).toBeVisible();
   await expect(page.getByRole('dialog').getByRole('button', { name: '👁 Preview index.html from GitHub' })).toBeVisible();
 });
+
+test('with a GitHub token the goal can always preview its branch; the judge explains when no step made a page', async ({ page }) => {
+  const state = await mockApi(page, { loggedIn: true });
+  const g = state.swarm.goals[0];
+  Object.assign(g.steps[0], { status: 'done', runs: 1, output: 'Brief' });
+  Object.assign(g.steps[1], { status: 'done', runs: 1, output: 'I updated index.html.' });
+  await page.goto('/swarm');
+  const lane = page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' });
+  await expect(lane.getByRole('button', { name: '👁 No page yet' })).toBeDisabled();
+  await lane.getByRole('button', { name: 'Preview and LLM as a judge: To do' }).click();
+  await expect(page.getByText('No page to preview yet: none of the steps before this one returned a page.')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  state.swarm.keys[`gh:${g.id}`] = 'github_pat_goaltoken1234567890ab';
+  state.swarm.branchFile = '<!doctype html><h1>Main branch page</h1>';
+  await page.reload();
+  await page.getByRole('region', { name: 'Goal: HL7 v2 Practise quiz' }).getByRole('button', { name: '👁 From GitHub' }).click();
+  await expect(page.getByRole('dialog', { name: /Full-screen preview/ }).frameLocator('iframe').getByRole('heading', { name: 'Main branch page' })).toBeVisible();
+});
